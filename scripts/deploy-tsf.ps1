@@ -19,9 +19,11 @@ if (!$TsfX86Build -and (Test-Path -LiteralPath "$destination/tsf/x86/fcitx5-x86.
 $dll = (Resolve-Path -LiteralPath "$TsfBuild/dll/fcitx5-x86_64.dll").Path
 $helper = (Resolve-Path -LiteralPath "$TsfBuild/setup/Fcitx5SetupHelper.exe").Path
 $upgrade = (Resolve-Path -LiteralPath "$TsfBuild/setup/Fcitx5Upgrade.exe").Path
+$renderer = (Resolve-Path -LiteralPath "$TsfBuild/render/Fcitx5Renderer.exe").Path
 & "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $dll -Architecture x64
 & "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $helper -Architecture x64
 & "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $upgrade -Architecture x64
+& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $renderer -Architecture x64
 if ($TsfX86Build) {
     $x86Dll = (Resolve-Path -LiteralPath "$TsfX86Build/dll/fcitx5-x86.dll").Path
     & "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $x86Dll -Architecture x86
@@ -30,6 +32,7 @@ $sources = [ordered]@{
     'tsf/fcitx5-x86_64.dll' = $dll
     'setup/Fcitx5SetupHelper.exe' = $helper
     'setup/Fcitx5Upgrade.exe' = $upgrade
+    'render/Fcitx5Renderer.exe' = $renderer
 }
 if ($TsfX86Build) {
     $sources['tsf/x86/fcitx5-x86.dll'] = $x86Dll
@@ -87,5 +90,9 @@ try {
 if (Test-Path -LiteralPath "$TsfBuild/share/locale") {
     New-Item -ItemType Directory -Force "$destination/share/locale" | Out-Null
     Copy-Item "$TsfBuild/share/locale/*" -Destination "$destination/share/locale" -Recurse -Force
+}
+if (Test-Path -LiteralPath "$root/win32/skins") {
+    New-Item -ItemType Directory -Force "$destination/share/fcitx5/skins" | Out-Null
+    Copy-Item "$root/win32/skins/*.conf" -Destination "$destination/share/fcitx5/skins" -Force
 }
 Write-Output "Deployed $destination/tsf/fcitx5-x86_64.dll. Registration was not changed."

@@ -117,6 +117,7 @@ STDAPI Tsf::Deactivate() {
     pendingServiceCommand_ = 0;
     serviceHostClosing_ = false;
     uninitLangBarItem();
+    detachRenderChannel();
     if (messageWindow_) {
         const auto module = reinterpret_cast<HINSTANCE>(
             GetWindowLongPtrW(messageWindow_, GWLP_HINSTANCE));

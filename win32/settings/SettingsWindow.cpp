@@ -43,20 +43,40 @@ HRESULT openUserDirectory(REFKNOWNFOLDERID folder,
     struct Lifetime {
         ~Lifetime() { CoUninitialize(); }
     } lifetime;
-    PWSTR knownFolder = nullptr;
-    const auto result = SHGetKnownFolderPath(folder, 0, nullptr, &knownFolder);
-    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory(
-        knownFolder, &CoTaskMemFree);
-    if (FAILED(result)) {
-        return result;
+    std::filesystem::path path;
+#ifdef FCITX5_UI_TEST
+    wchar_t testRoot[32768]{};
+    const DWORD testLen = GetEnvironmentVariableW(
+        L"FCITX5_TEST_USER_ROOT", testRoot,
+        static_cast<DWORD>(std::size(testRoot)));
+    if (testLen > 0 && testLen < std::size(testRoot)) {
+        const wchar_t *sub =
+            IsEqualGUID(folder, FOLDERID_LocalAppData) ? L"local" : L"roaming";
+        path = std::filesystem::path(testRoot) / sub / L"Fcitx5" / relative;
     }
-    const auto path =
-        std::filesystem::path(directory.get()) / L"Fcitx5" / relative;
+#endif
+    if (path.empty()) {
+        PWSTR knownFolder = nullptr;
+        const auto result =
+            SHGetKnownFolderPath(folder, 0, nullptr, &knownFolder);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> directory(
+            knownFolder, &CoTaskMemFree);
+        if (FAILED(result)) {
+            return result;
+        }
+        path = std::filesystem::path(directory.get()) / L"Fcitx5" / relative;
+    }
     std::error_code error;
     std::filesystem::create_directories(path, error);
     if (error) {
         return HRESULT_FROM_WIN32(error.value());
     }
+#ifdef FCITX5_UI_TEST
+    if (GetEnvironmentVariableW(L"FCITX5_UI_TEST_SKIP_SHELL_OPEN", nullptr,
+                                0) > 0) {
+        return S_OK;
+    }
+#endif
     SHELLEXECUTEINFOW execute{sizeof(execute)};
     execute.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     execute.lpVerb = L"open";
@@ -99,6 +119,17 @@ const char *pluginState(ipc::PluginStatus status) {
         return win32::i18n::mark("settings", "Disabled");
     default:
         return win32::i18n::mark("settings", "Not loaded");
+    }
+}
+
+const char *skinState(ipc::SkinStatus status) {
+    switch (status) {
+    case ipc::SkinStatus::Active:
+        return win32::i18n::mark("settings", "Active");
+    case ipc::SkinStatus::Invalid:
+        return win32::i18n::mark("settings", "Invalid");
+    default:
+        return win32::i18n::mark("settings", "Available");
     }
 }
 
@@ -277,6 +308,23 @@ void SettingsWindow::translateStatic() {
     openPluginFolderText_.Text(tr("settings", "Open Personal Plugin Folder"));
     Automation::AutomationProperties::SetName(
         pluginFolder_, tr("settings", "Open Personal Plugin Folder"));
+    skinTab_.Header(box_value(tr("settings", "Skins")));
+    skinRenderModeLabel_.Text(tr("settings", "Use WebView skin rendering"));
+    skinRenderModeHint_.Text(
+        tr("settings",
+           "Render candidate windows with WebView2 and custom skins (falls "
+           "back to DirectWrite automatically if unavailable)."));
+    openSkinFolderText_.Text(tr("settings", "Open Skin Folder"));
+    refreshSkinsText_.Text(tr("settings", "Refresh"));
+    Automation::AutomationProperties::SetName(
+        webViewRenderMode_, tr("settings", "Use WebView skin rendering"));
+    webViewRenderMode_.OnContent(box_value(tr("settings", "On")));
+    webViewRenderMode_.OffContent(box_value(tr("settings", "Off")));
+    Automation::AutomationProperties::SetName(
+        skinFolder_, tr("settings", "Open Skin Folder"));
+    Automation::AutomationProperties::SetName(refreshSkins_,
+                                              tr("settings", "Refresh"));
+    updateSkinModeVisibility();
     developerTab_.Header(box_value(tr("settings", "Developer options")));
     detailedLoggingLabel_.Text(tr("settings", "Enable detailed logging"));
     loggingPrivacy_.Text(
@@ -353,6 +401,12 @@ void SettingsWindow::renderGlobal() {
     candidateLayout_.SelectedIndex(
         static_cast<int>(global_.settings.candidateLayout));
     detailedLogging_.IsOn(global_.settings.detailedLogging);
+    rendering_ = true;
+    webViewRenderMode_.IsOn(global_.settings.candidateRenderMode ==
+                            ipc::CandidateRenderMode::WebView);
+    selectedSkinDraft_ = global_.settings.activeSkin;
+    rendering_ = false;
+    updateSkinModeVisibility();
     renderShortcuts();
     win32::diagnostic::settingsLogger().setEnabled(
         global_.settings.detailedLogging);
@@ -364,6 +418,8 @@ void SettingsWindow::renderGlobal() {
     refreshLogStatus();
     if (globalPanel_.SelectedIndex() == 2)
         refreshPlugins();
+    if (globalPanel_.SelectedItem() == skinTab_)
+        refreshSkins(true);
 }
 
 ipc::GlobalSettings SettingsWindow::globalDraft() const {
@@ -382,6 +438,13 @@ ipc::GlobalSettings SettingsWindow::globalDraft() const {
     }
     if (detailedLogging_)
         draft.detailedLogging = detailedLogging_.IsOn();
+    if (webViewRenderMode_) {
+        draft.candidateRenderMode = webViewRenderMode_.IsOn()
+                                        ? ipc::CandidateRenderMode::WebView
+                                        : ipc::CandidateRenderMode::DirectWrite;
+    }
+    if (ipc::validSkinId(selectedSkinDraft_))
+        draft.activeSkin = selectedSkinDraft_;
     for (size_t i = 0; i < shortcutEditors_.size(); ++i)
         if (shortcutEditors_[i])
             draft.shortcuts[i] = keyListValue(shortcutEditors_[i]);
@@ -533,6 +596,9 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
                 (reply.settings.language != request.language ||
                  reply.settings.detailedLogging != request.detailedLogging ||
                  reply.settings.candidateLayout != request.candidateLayout ||
+                 reply.settings.candidateRenderMode !=
+                     request.candidateRenderMode ||
+                 reply.settings.activeSkin != request.activeSkin ||
                  reply.settings.shortcuts != request.shortcuts))
                 reply.error = ipc::SettingsError::Conflict;
         }
@@ -707,6 +773,9 @@ void SettingsWindow::prepareClose() {
     if (plugins_) {
         plugins_.Items().Clear();
     }
+    if (skins_) {
+        skins_.Items().Clear();
+    }
     if (methods_) {
         methods_.Items().Clear();
     }
@@ -767,6 +836,21 @@ void SettingsWindow::prepareClose() {
     pluginDirectory_ = nullptr;
     pluginStatus_ = nullptr;
     pluginFolder_ = nullptr;
+    skinTab_ = nullptr;
+    skinRenderModeLabel_ = nullptr;
+    skinRenderModeHint_ = nullptr;
+    skinModeSummary_ = nullptr;
+    currentSkinInfo_ = nullptr;
+    skinRuntimeStatus_ = nullptr;
+    openSkinFolderText_ = nullptr;
+    refreshSkinsText_ = nullptr;
+    skinDirectory_ = nullptr;
+    skinStatus_ = nullptr;
+    webViewRenderMode_ = nullptr;
+    skinWebViewPanel_ = nullptr;
+    skinFolder_ = nullptr;
+    refreshSkins_ = nullptr;
+    skins_ = nullptr;
 }
 
 void SettingsWindow::closeWindow(const char *reason) {
@@ -888,6 +972,54 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
         <StackPanel x:Name="ShortcutOptions" Spacing="8" Margin="0,16,12,0"/>
       </ScrollViewer>
     </TabViewItem>
+)"
+                                         LR"(
+    <TabViewItem x:Name="SkinTab" Header="Skins" IsClosable="False" AutomationProperties.AutomationId="SkinOptions">
+      <Grid Margin="0,16,0,0" RowSpacing="12">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="20">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="SkinRenderModeLabel" Text="Use WebView skin rendering" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          <ToggleSwitch x:Name="WebViewRenderMode" Grid.Column="1" Width="132" AutomationProperties.AutomationId="WebViewRenderMode"/>
+        </Grid>
+        <TextBlock x:Name="SkinRenderModeHint" Grid.Row="1" TextWrapping="Wrap" FontSize="12"/>
+        <TextBlock x:Name="SkinModeSummary" Grid.Row="2" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinModeSummary" AutomationProperties.LiveSetting="Polite"/>
+        <Grid x:Name="SkinWebViewPanel" Grid.Row="3" RowSpacing="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock x:Name="CurrentSkinInfo" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="CurrentSkinInfo"/>
+          <TextBlock x:Name="SkinRuntimeStatus" Grid.Row="1" FontSize="12" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinRuntimeStatus"/>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SkinFolder" AutomationProperties.AutomationId="SkinFolder">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
+                <TextBlock x:Name="OpenSkinFolderText" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="RefreshSkins" AutomationProperties.AutomationId="RefreshSkins">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+                <TextBlock x:Name="RefreshSkinsText" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <TextBlock x:Name="SkinDirectory" Grid.Row="3" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="12" AutomationProperties.AutomationId="SkinDirectory"/>
+          <TextBlock x:Name="SkinStatus" Grid.Row="4" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinStatus" AutomationProperties.LiveSetting="Polite"/>
+          <ListView x:Name="Skins" Grid.Row="5" SelectionMode="Single" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="Skins"/>
+        </Grid>
+      </Grid>
+    </TabViewItem>
   </TabView>
   </Grid>
   <TextBlock x:Name="Status" Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
@@ -944,7 +1076,68 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
     pluginDirectory_ = root.FindName(L"PluginDirectory").as<TextBlock>();
     pluginStatus_ = root.FindName(L"PluginStatus").as<TextBlock>();
     pluginFolder_ = root.FindName(L"PluginFolder").as<Button>();
+    skinTab_ = root.FindName(L"SkinTab").as<TabViewItem>();
+    skinRenderModeLabel_ =
+        root.FindName(L"SkinRenderModeLabel").as<TextBlock>();
+    skinRenderModeHint_ = root.FindName(L"SkinRenderModeHint").as<TextBlock>();
+    skinModeSummary_ = root.FindName(L"SkinModeSummary").as<TextBlock>();
+    currentSkinInfo_ = root.FindName(L"CurrentSkinInfo").as<TextBlock>();
+    skinRuntimeStatus_ = root.FindName(L"SkinRuntimeStatus").as<TextBlock>();
+    openSkinFolderText_ = root.FindName(L"OpenSkinFolderText").as<TextBlock>();
+    refreshSkinsText_ = root.FindName(L"RefreshSkinsText").as<TextBlock>();
+    skinDirectory_ = root.FindName(L"SkinDirectory").as<TextBlock>();
+    skinStatus_ = root.FindName(L"SkinStatus").as<TextBlock>();
+    webViewRenderMode_ =
+        root.FindName(L"WebViewRenderMode").as<ToggleSwitch>();
+    skinWebViewPanel_ = root.FindName(L"SkinWebViewPanel").as<Grid>();
+    skinFolder_ = root.FindName(L"SkinFolder").as<Button>();
+    refreshSkins_ = root.FindName(L"RefreshSkins").as<Button>();
+    skins_ = root.FindName(L"Skins").as<ListView>();
     const auto weak = weak_from_this();
+    webViewRenderMode_.Toggled([weak](auto &&, auto &&) {
+        auto self = weak.lock();
+        if (!self || self->closed_.load(std::memory_order_acquire) ||
+            self->rendering_)
+            return;
+        self->updateSkinModeVisibility();
+        if (self->webViewRenderMode_.IsOn())
+            self->refreshSkins(true);
+    });
+    skinFolder_.Click([weak](auto &&, auto &&) {
+        if (auto self = weak.lock();
+            self && !self->closed_.load(std::memory_order_acquire))
+            self->openSkinFolder();
+    });
+    refreshSkins_.Click([weak](auto &&, auto &&) {
+        if (auto self = weak.lock();
+            self && !self->closed_.load(std::memory_order_acquire))
+            self->refreshSkins(true);
+    });
+    skins_.SelectionChanged([weak](auto &&, auto &&) {
+        auto self = weak.lock();
+        if (!self || self->closed_.load(std::memory_order_acquire) ||
+            self->rendering_ || !self->skins_)
+            return;
+        const int idx = self->skins_.SelectedIndex();
+        if (idx < 0 || idx >= static_cast<int>(self->skinIds_.size()) ||
+            idx >= static_cast<int>(self->skinReply_.skins.size()))
+            return;
+        const auto &chosen = self->skinReply_.skins[static_cast<size_t>(idx)];
+        if (chosen.status == ipc::SkinStatus::Invalid) {
+            self->rendering_ = true;
+            int prevIdx = -1;
+            for (size_t i = 0; i < self->skinIds_.size(); ++i) {
+                if (self->skinIds_[i] == self->selectedSkinDraft_) {
+                    prevIdx = static_cast<int>(i);
+                    break;
+                }
+            }
+            self->skins_.SelectedIndex(prevIdx);
+            self->rendering_ = false;
+            return;
+        }
+        self->selectedSkinDraft_ = self->skinIds_[static_cast<size_t>(idx)];
+    });
     pluginFolder_.Click([weak](auto &&, auto &&) {
         if (auto self = weak.lock();
             self && !self->closed_.load(std::memory_order_acquire))
@@ -993,6 +1186,12 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
             self->candidateLayout_.SelectedIndex(
                 static_cast<int>(ipc::CandidateLayout::Vertical));
             self->detailedLogging_.IsOn(false);
+            self->rendering_ = true;
+            self->webViewRenderMode_.IsOn(false);
+            self->selectedSkinDraft_ = std::string(ipc::kDefaultSkinId);
+            self->rendering_ = false;
+            self->updateSkinModeVisibility();
+            self->renderSkinList();
             const auto defaults = ipc::defaultShortcuts();
             for (size_t i = 0; i < self->shortcutEditors_.size(); ++i)
                 if (self->shortcutEditors_[i])
@@ -1051,6 +1250,9 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
         if (self->page_ == PageKind::Global &&
             self->globalPanel_.SelectedIndex() == 2)
             self->refreshPlugins();
+        if (self->page_ == PageKind::Global &&
+            self->globalPanel_.SelectedItem() == self->skinTab_)
+            self->refreshSkins(false);
     });
     logFolder_.Click([weak](auto &&, auto &&) {
         if (auto self = weak.lock();
@@ -1139,6 +1341,9 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
             if (self->page_ == PageKind::Global && self->globalPanel_ &&
                 self->globalPanel_.SelectedIndex() == 2)
                 self->refreshPlugins();
+            if (self->page_ == PageKind::Global && self->globalPanel_ &&
+                self->globalPanel_.SelectedItem() == self->skinTab_)
+                self->refreshSkins(false);
         }
     });
     timer_.Start();
@@ -1159,6 +1364,8 @@ void SettingsWindow::busy(bool enabled) {
     language_.IsEnabled(!enabled && loaded_);
     detailedLogging_.IsEnabled(!enabled && loaded_);
     candidateLayout_.IsEnabled(!enabled && loaded_);
+    if (webViewRenderMode_)
+        webViewRenderMode_.IsEnabled(!enabled && loaded_);
     globalPanel_.IsEnabled(!enabled && loaded_);
     for (auto &editor : editors_) {
         editor.as<Control>().IsEnabled(!enabled && loaded_);
@@ -2493,6 +2700,229 @@ fire_and_forget SettingsWindow::refreshPlugins() try {
     pluginReply_ = std::move(reply);
 } catch (...) {
     settings::diagnostic::exception("refresh_plugins", true);
+    throw;
+}
+
+void SettingsWindow::updateSkinModeVisibility() {
+    if (closed_.load(std::memory_order_acquire) || !webViewRenderMode_ ||
+        !skinWebViewPanel_ || !skinModeSummary_)
+        return;
+    const bool webOn = webViewRenderMode_.IsOn();
+    skinWebViewPanel_.Visibility(webOn ? Visibility::Visible
+                                       : Visibility::Collapsed);
+    skinModeSummary_.Text(webOn ? L""
+                                : tr("settings", "Current render mode: DirectWrite"));
+    skinModeSummary_.Visibility(webOn ? Visibility::Collapsed
+                                      : Visibility::Visible);
+}
+
+void SettingsWindow::renderSkinList() {
+    if (closed_.load(std::memory_order_acquire) || !skins_ ||
+        !currentSkinInfo_ || !skinRuntimeStatus_)
+        return;
+
+    const std::string effectiveId =
+        !skinReply_.loadedSkinId.empty()
+            ? skinReply_.loadedSkinId
+            : (!skinReply_.activeSkinId.empty() ? skinReply_.activeSkinId
+                                                : global_.settings.activeSkin);
+    std::string effectiveLabel = effectiveId;
+    for (const auto &s : skinReply_.skins) {
+        if (s.id == effectiveId && !s.name.empty()) {
+            effectiveLabel = s.name + " (" + s.id + ")";
+            break;
+        }
+    }
+    const std::wstring effectiveLabelWide(to_hstring(effectiveLabel).c_str());
+    currentSkinInfo_.Text(
+        skinConnected_
+            ? translator_.format("settings", "Current skin: {0}",
+                                 effectiveLabelWide)
+            : L"");
+    currentSkinInfo_.Visibility(currentSkinInfo_.Text().empty()
+                                    ? Visibility::Collapsed
+                                    : Visibility::Visible);
+
+    if (!skinConnected_) {
+        skinRuntimeStatus_.Text(L"");
+        skinRuntimeStatus_.Visibility(Visibility::Collapsed);
+    } else if (!skinReply_.webViewRuntimeAvailable) {
+        skinRuntimeStatus_.Text(
+            tr("settings",
+               "WebView2 Runtime not detected; DirectWrite fallback is active."));
+        skinRuntimeStatus_.Visibility(Visibility::Visible);
+    } else if (!skinReply_.rendererError.empty()) {
+        const std::wstring errWide(
+            to_hstring(skinReply_.rendererError).c_str());
+        skinRuntimeStatus_.Text(
+            translator_.format("settings", "Renderer status: {0}", errWide));
+        skinRuntimeStatus_.Visibility(Visibility::Visible);
+    } else if (skinReply_.rendererRunning) {
+        skinRuntimeStatus_.Text(
+            tr("settings", "WebView2 renderer is running."));
+        skinRuntimeStatus_.Visibility(Visibility::Visible);
+    } else {
+        skinRuntimeStatus_.Text(
+            tr("settings",
+               "WebView2 Runtime ready (starts automatically when needed)."));
+        skinRuntimeStatus_.Visibility(Visibility::Visible);
+    }
+
+    rendering_ = true;
+    skins_.Items().Clear();
+    skinIds_.clear();
+    int selectedIdx = -1;
+    for (size_t i = 0; i < skinReply_.skins.size(); ++i) {
+        const auto &skin = skinReply_.skins[i];
+        skinIds_.push_back(skin.id);
+        if (skin.status != ipc::SkinStatus::Invalid &&
+            skin.id == selectedSkinDraft_) {
+            selectedIdx = static_cast<int>(i);
+        }
+
+        Grid row;
+        ColumnDefinition nameColumn, stateColumn;
+        nameColumn.Width({1, GridUnitType::Star});
+        stateColumn.Width({1, GridUnitType::Auto});
+        row.ColumnDefinitions().Append(nameColumn);
+        row.ColumnDefinitions().Append(stateColumn);
+        row.ColumnSpacing(16);
+        row.Padding({0, 8, 0, 8});
+
+        StackPanel details;
+        details.Spacing(4);
+        TextBlock name, metadata, state;
+        name.Text(to_hstring(skin.name.empty() ? skin.id : skin.name));
+        if (skin.status == ipc::SkinStatus::Active)
+            name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        name.TextWrapping(TextWrapping::Wrap);
+
+        std::wstring metaLine =
+            to_hstring(skin.id).c_str() + std::wstring(L" | ") +
+            tr("settings", skin.source == ipc::SkinSource::Builtin
+                               ? win32::i18n::mark("settings", "Built-in")
+                               : win32::i18n::mark("settings", "User"));
+        if (skin.supportsLightDark) {
+            metaLine += L" | " + tr("settings", "Light/Dark");
+        }
+        if (!skin.author.empty()) {
+            metaLine += L" | " + std::wstring(to_hstring(skin.author).c_str());
+        }
+        metadata.Text(metaLine);
+        metadata.FontSize(12);
+        metadata.TextWrapping(TextWrapping::Wrap);
+        metadata.IsTextSelectionEnabled(true);
+        details.Children().Append(name);
+        details.Children().Append(metadata);
+
+        const std::string &extra =
+            !skin.error.empty() ? skin.error : skin.description;
+        if (!extra.empty()) {
+            TextBlock desc;
+            desc.Text(to_hstring(extra));
+            desc.FontSize(12);
+            desc.TextWrapping(TextWrapping::Wrap);
+            details.Children().Append(desc);
+        }
+
+        state.Text(tr("settings", skinState(skin.status)));
+        state.VerticalAlignment(VerticalAlignment::Center);
+        Grid::SetColumn(state, 1);
+        row.Children().Append(details);
+        row.Children().Append(state);
+        Automation::AutomationProperties::SetAutomationId(
+            row, to_hstring("skin:" + skin.id));
+        skins_.Items().Append(row);
+    }
+    skins_.SelectedIndex(selectedIdx);
+    rendering_ = false;
+}
+
+fire_and_forget SettingsWindow::refreshSkins(bool force) try {
+    if (skinRefresh_ || closed_.load(std::memory_order_acquire))
+        co_return;
+    const auto lifetime = shared_from_this();
+    const apartment_context ui;
+    skinRefresh_ = true;
+    ipc::SkinsReply reply;
+    bool connected = false;
+    co_await resume_background();
+    try {
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        connected = client.connect() && client.getSkins(reply);
+    } catch (...) {
+        settings::diagnostic::exception("refresh_skins");
+    }
+    if (closed_.load(std::memory_order_acquire))
+        co_return;
+    try {
+        co_await ui;
+    } catch (const hresult_error &) {
+        if (closed_.load(std::memory_order_acquire))
+            co_return;
+        throw;
+    }
+    skinRefresh_ = false;
+    if (closed_.load(std::memory_order_acquire) || !skins_)
+        co_return;
+    if (!connected) {
+        skinConnected_ = false;
+        skinReply_ = {};
+        skinIds_.clear();
+        skins_.Items().Clear();
+        skinDirectory_.Text(L"");
+        currentSkinInfo_.Visibility(Visibility::Collapsed);
+        skinRuntimeStatus_.Visibility(Visibility::Collapsed);
+        skinStatus_.Text(tr("settings", "Cannot connect to Core."));
+        skinStatus_.Visibility(Visibility::Visible);
+        co_return;
+    }
+    const bool changed = force || !skinConnected_ || reply != skinReply_;
+    skinConnected_ = true;
+    skinDirectory_.Text(to_hstring(reply.userDirectory));
+    skinStatus_.Text(reply.skins.empty() ? tr("settings", "No skins") : L"");
+    skinStatus_.Visibility(skinStatus_.Text().empty() ? Visibility::Collapsed
+                                                      : Visibility::Visible);
+    if (!changed)
+        co_return;
+    skinReply_ = std::move(reply);
+    renderSkinList();
+} catch (...) {
+    settings::diagnostic::exception("refresh_skins", true);
+    throw;
+}
+
+fire_and_forget SettingsWindow::openSkinFolder() try {
+    const auto lifetime = shared_from_this();
+    if (closed_.load(std::memory_order_acquire) || !skinFolder_)
+        co_return;
+    const apartment_context ui;
+    skinFolder_.IsEnabled(false);
+    HRESULT result = E_FAIL;
+    co_await resume_background();
+    try {
+        result = openUserDirectory(FOLDERID_RoamingAppData, L"skins");
+    } catch (...) {
+        settings::diagnostic::exception("open_skin_folder");
+    }
+    if (closed_.load(std::memory_order_acquire))
+        co_return;
+    try {
+        co_await ui;
+    } catch (const hresult_error &) {
+        if (closed_.load(std::memory_order_acquire))
+            co_return;
+        throw;
+    }
+    if (!closed_.load(std::memory_order_acquire)) {
+        skinFolder_.IsEnabled(true);
+        if (FAILED(result)) {
+            skinStatus_.Text(tr("settings", "Cannot open the skin folder."));
+            skinStatus_.Visibility(Visibility::Visible);
+        }
+    }
+} catch (...) {
+    settings::diagnostic::exception("open_skin_folder", true);
     throw;
 }
 

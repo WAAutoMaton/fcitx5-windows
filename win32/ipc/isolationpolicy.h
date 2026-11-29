@@ -60,6 +60,7 @@ inline bool restrictedRequestAllowed(MessageType type) {
     case MessageType::GetGlobalSettings:
     case MessageType::OpenSettings:
     case MessageType::CandidateAction:
+    case MessageType::AttachRenderChannel:
         return true;
     default:
         return false;

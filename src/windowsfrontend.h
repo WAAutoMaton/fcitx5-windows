@@ -3,6 +3,7 @@
 #include "../win32/ipc/hostcommands.h"
 #include "../win32/ipc/protocol.h"
 #include "windowsdictionaries.h"
+#include "windowsrender.h"
 #include "windowssettings.h"
 #include "windowsstatusmenu.h"
 #include <atomic>
@@ -43,6 +44,13 @@ class WindowsInputContext final : public InputContext {
     std::bitset<256> shortcutKeys;
     ipc::KeyReply candidateSnapshot() const;
     void updateCandidateIdentity(ipc::KeyReply &reply);
+    void setLastPublishedReply(ipc::KeyReply reply) {
+        lastPublishedReply_ = std::move(reply);
+        lastPublishedReply_.commit.clear();
+    }
+    const ipc::KeyReply &lastPublishedReply() const {
+        return lastPublishedReply_;
+    }
 
   protected:
     void commitStringImpl(const std::string &text) override;
@@ -56,6 +64,7 @@ class WindowsInputContext final : public InputContext {
     uint64_t revision_ = 0;
     uint64_t candidateGeneration_ = 0;
     ipc::KeyReply candidateIdentity_;
+    ipc::KeyReply lastPublishedReply_;
     std::shared_ptr<CandidateList> candidateSource_;
     int candidatePage_ = -1;
 };
@@ -101,6 +110,10 @@ class WindowsPipeServer {
     bool detailedLogging_ = false;
     ipc::Shortcuts shortcuts_ = ipc::defaultShortcuts();
     ipc::CandidateLayout candidateLayout_ = ipc::CandidateLayout::Vertical;
+    ipc::CandidateRenderMode candidateRenderMode_ =
+        ipc::CandidateRenderMode::DirectWrite;
+    std::string activeSkin_{ipc::kDefaultSkinId};
+    WindowsRenderCoordinator render_;
     uint64_t settingsEpoch_ = 1;
     ipc::HostCommands hostCommands_;
     std::atomic_bool stopping_ = false;

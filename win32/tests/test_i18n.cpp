@@ -143,9 +143,12 @@ int main() {
     {
         std::ifstream input(file);
         const std::string contents{std::istreambuf_iterator<char>(input), {}};
-        assert(contents.find("Version=4") != std::string::npos);
+        assert(contents.find("Version=5") != std::string::npos);
         assert(contents.find("DetailedLogging=false") != std::string::npos);
         assert(contents.find("CandidateLayout=vertical") != std::string::npos);
+        assert(contents.find("CandidateRenderMode=directwrite") !=
+               std::string::npos);
+        assert(contents.find("ActiveSkin=macos-default") != std::string::npos);
     }
     request.detailedLogging = true;
     assert(i18n::saveSettings(file, request, actual) ==
@@ -211,6 +214,32 @@ int main() {
     assert(i18n::readSettings(file, reloaded) && reloaded == actual &&
            reloaded.language == UiLanguage::Korean &&
            reloaded.revision == 27);
+    assert(ipc::replaceFile(
+        file, "[General]\nVersion=4\nLanguage=en\nRevision=30\n"
+              "DetailedLogging=false\nCandidateLayout=horizontal\n"
+              "[Shortcuts]\n0=Control+space\n1=Control+Alt+1\n"
+              "2=Control+Alt+2\n3=Control+Alt+3\n4=Control+Alt+4\n"
+              "5=Control+Alt+5\n"));
+    assert(i18n::readSettings(file, reloaded) && reloaded.revision == 30 &&
+           reloaded.candidateLayout == ipc::CandidateLayout::Horizontal &&
+           reloaded.candidateRenderMode ==
+               ipc::CandidateRenderMode::DirectWrite &&
+           reloaded.activeSkin == "macos-default");
+    request = reloaded;
+    request.candidateRenderMode = ipc::CandidateRenderMode::WebView;
+    request.activeSkin = "win11-fluent";
+    assert(i18n::saveSettings(file, request, actual) ==
+           ipc::SettingsError::None);
+    assert(i18n::readSettings(file, reloaded) && reloaded == actual &&
+           reloaded.revision == 31 &&
+           reloaded.candidateRenderMode == ipc::CandidateRenderMode::WebView &&
+           reloaded.activeSkin == "win11-fluent");
+    request = reloaded;
+    request.activeSkin = "../invalid";
+    assert(i18n::saveSettings(file, request, actual) ==
+           ipc::SettingsError::Invalid);
+    request = reloaded;
+    request.revision = 30;
     request.candidateLayout = ipc::CandidateLayout::Vertical;
     assert(i18n::saveSettings(file, request, actual) ==
            ipc::SettingsError::Conflict);

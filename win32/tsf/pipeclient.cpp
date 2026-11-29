@@ -342,6 +342,23 @@ bool PipeClient::getPlugins(ipc::PluginsReply &reply) {
            ipc::decodePluginsReply(response.payload, reply);
 }
 
+bool PipeClient::getSkins(ipc::SkinsReply &reply) {
+    ipc::Frame response;
+    return request(ipc::MessageType::GetSkins, 0, {}, response) &&
+           response.type == ipc::MessageType::SkinsReply &&
+           ipc::decodeSkinsReply(response.payload, reply);
+}
+
+bool PipeClient::attachRenderChannel(uint64_t contextId,
+                                     const ipc::RenderChannelRequest &channelReq,
+                                     ipc::RenderChannelReply &reply) {
+    ipc::Frame response;
+    return request(ipc::MessageType::AttachRenderChannel, contextId,
+                   ipc::encodeRenderChannelRequest(channelReq), response) &&
+           response.type == ipc::MessageType::RenderChannelReply &&
+           ipc::decodeRenderChannelReply(response.payload, reply);
+}
+
 bool PipeClient::getGlobalSettings(ipc::GlobalSettingsReply &reply) {
     ipc::Frame response;
     return request(ipc::MessageType::GetGlobalSettings, 0, {}, response) &&

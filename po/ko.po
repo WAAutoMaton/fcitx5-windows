@@ -1148,3 +1148,98 @@ msgstr "오필"
 msgctxt "input-method"
 msgid "Wubi Pinyin"
 msgstr "오필 병음"
+
+#: win32/settings/SettingsWindow.cpp:108
+msgctxt "settings"
+msgid "Active"
+msgstr "사용 중"
+
+#: win32/settings/SettingsWindow.cpp:110
+msgctxt "settings"
+msgid "Invalid"
+msgstr "잘못됨"
+
+#: win32/settings/SettingsWindow.cpp:112
+msgctxt "settings"
+msgid "Available"
+msgstr "사용 가능"
+
+#: win32/settings/SettingsWindow.cpp:291
+msgctxt "settings"
+msgid "Skins"
+msgstr "스킨"
+
+#: win32/settings/SettingsWindow.cpp:292
+msgctxt "settings"
+msgid "Use WebView skin rendering"
+msgstr "WebView 스킨 렌더링 사용"
+
+#: win32/settings/SettingsWindow.cpp:294
+msgctxt "settings"
+msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
+msgstr "WebView2와 사용자 지정 스킨으로 후보 창을 렌더링합니다(사용할 수 없는 경우 DirectWrite로 자동 전환)."
+
+#: win32/settings/SettingsWindow.cpp:297
+msgctxt "settings"
+msgid "Open Skin Folder"
+msgstr "스킨 폴더 열기"
+
+#: win32/settings/SettingsWindow.cpp:298
+msgctxt "settings"
+msgid "Refresh"
+msgstr "새로 고침"
+
+#: win32/settings/SettingsWindow.cpp:2695
+msgctxt "settings"
+msgid "Current render mode: DirectWrite"
+msgstr "현재 렌더링 모드: DirectWrite"
+
+#: win32/settings/SettingsWindow.cpp:2719
+msgctxt "settings"
+msgid "Current skin: {0}"
+msgstr "현재 스킨: {0}"
+
+#: win32/settings/SettingsWindow.cpp:2731
+msgctxt "settings"
+msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
+msgstr "WebView2 런타임이 감지되지 않아 DirectWrite 대체 모드가 활성화되었습니다."
+
+#: win32/settings/SettingsWindow.cpp:2735
+msgctxt "settings"
+msgid "Renderer status: {0}"
+msgstr "렌더러 상태: {0}"
+
+#: win32/settings/SettingsWindow.cpp:2739
+msgctxt "settings"
+msgid "WebView2 renderer is running."
+msgstr "WebView2 렌더러가 실행 중입니다."
+
+#: win32/settings/SettingsWindow.cpp:2744
+msgctxt "settings"
+msgid "WebView2 Runtime ready (starts automatically when needed)."
+msgstr "WebView2 런타임 준비됨(필요 시 자동 시작)."
+
+#: win32/settings/SettingsWindow.cpp:2780
+msgctxt "settings"
+msgid "Built-in"
+msgstr "기본 제공"
+
+#: win32/settings/SettingsWindow.cpp:2781
+msgctxt "settings"
+msgid "User"
+msgstr "사용자"
+
+#: win32/settings/SettingsWindow.cpp:2783
+msgctxt "settings"
+msgid "Light/Dark"
+msgstr "라이트/다크"
+
+#: win32/settings/SettingsWindow.cpp:2849
+msgctxt "settings"
+msgid "No skins"
+msgstr "스킨 없음"
+
+#: win32/settings/SettingsWindow.cpp:2886
+msgctxt "settings"
+msgid "Cannot open the skin folder."
+msgstr "스킨 폴더를 열 수 없습니다."

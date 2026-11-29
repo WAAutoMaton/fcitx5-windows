@@ -49,10 +49,14 @@ int main() {
                    type != ipc::MessageType::SetMethodConfig &&
                    type != ipc::MessageType::GetDictionaries &&
                    type != ipc::MessageType::GetPlugins &&
+                   type != ipc::MessageType::GetSkins &&
                    type != ipc::MessageType::GetMethodConfig);
         }
     }
     assert(ipc::restrictedRequestAllowed(ipc::MessageType::KeyDown));
     assert(ipc::restrictedRequestAllowed(ipc::MessageType::OpenSettings));
+    assert(
+        ipc::restrictedRequestAllowed(ipc::MessageType::AttachRenderChannel));
+    assert(!ipc::restrictedRequestAllowed(ipc::MessageType::GetSkins));
     assert(!(ipc::kInputPipeAccess & FILE_CREATE_PIPE_INSTANCE));
 }

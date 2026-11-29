@@ -155,6 +155,45 @@ int wmain(int argc, wchar_t **argv) {
                 reply.payload = ipc::encodeDictionariesReply(
                     {true, "C:/isolated-test/dictionaries", {}, {}});
                 break;
+            case ipc::MessageType::GetSkins: {
+                ipc::GlobalSettings current;
+                i18n::readSettings(file, current);
+                ipc::SkinsReply skins;
+                skins.userDirectory = "C:/isolated-test/skins";
+                skins.webViewRuntimeAvailable =
+                    !(argc == 3 &&
+                      std::wstring_view(argv[2]) == L"--no-webview-runtime");
+                skins.rendererRunning =
+                    skins.webViewRuntimeAvailable &&
+                    current.candidateRenderMode ==
+                        ipc::CandidateRenderMode::WebView;
+                skins.activeSkinId = current.activeSkin;
+                skins.loadedSkinId =
+                    skins.rendererRunning ? current.activeSkin : std::string{};
+                if (argc == 3 && std::wstring_view(argv[2]) == L"--empty-skins") {
+                    skins.skins = {};
+                } else {
+                    skins.skins = {
+                        {"macos-default", "macOS Default", "Fcitx5",
+                         "Default adaptive skin", ipc::SkinSource::Builtin,
+                         current.activeSkin == "macos-default"
+                             ? ipc::SkinStatus::Active
+                             : ipc::SkinStatus::Valid,
+                         true, {}},
+                        {"win11-fluent", "Windows 11 Fluent", "Fcitx5",
+                         "Fluent style skin", ipc::SkinSource::User,
+                         current.activeSkin == "win11-fluent"
+                             ? ipc::SkinStatus::Active
+                             : ipc::SkinStatus::Valid,
+                         true, {}},
+                        {"broken-skin", "Broken skin", {}, {},
+                         ipc::SkinSource::User, ipc::SkinStatus::Invalid, false,
+                         "Invalid skin configuration"}};
+                }
+                reply.type = ipc::MessageType::SkinsReply;
+                reply.payload = ipc::encodeSkinsReply(skins);
+                break;
+            }
             default:
                 break;
             }

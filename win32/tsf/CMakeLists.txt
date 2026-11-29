@@ -17,6 +17,7 @@ add_library(tsf STATIC
     CompositionSink.cpp
     pipeclient.cpp
     candidatewindow.cpp
+    layeredcandidatewindow.cpp
     candidateuielement.cpp
     langbaritem.cpp
     statusmenu.cpp

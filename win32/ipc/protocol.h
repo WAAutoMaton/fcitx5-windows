@@ -11,7 +11,7 @@
 namespace fcitx::win32::ipc {
 
 constexpr uint32_t kMagic = 0x46574358;
-constexpr uint16_t kVersion = 17;
+constexpr uint16_t kVersion = 18;
 constexpr uint32_t kMaxPayloadSize = 1024 * 1024;
 constexpr size_t kHeaderSize = 28;
 
@@ -61,13 +61,39 @@ enum class MessageType : uint16_t {
     StatusMenuReply = 43,
     ActivateStatusMenu = 44,
     StatusMenuActionReply = 45,
+    GetSkins = 46,
+    SkinsReply = 47,
+    AttachRenderChannel = 48,
+    RenderChannelReply = 49,
 };
 
 enum class CandidateAction : uint8_t { Select, Finalize, Abort };
 enum class CandidateLayout : uint8_t { Vertical, Horizontal };
+enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };
 
 constexpr bool validCandidateLayout(CandidateLayout layout) {
     return layout <= CandidateLayout::Horizontal;
+}
+
+constexpr bool validCandidateRenderMode(CandidateRenderMode mode) {
+    return mode <= CandidateRenderMode::WebView;
+}
+
+constexpr std::string_view kDefaultSkinId = "macos-default";
+constexpr size_t kMaxSkinIdLength = 128;
+
+constexpr bool validSkinId(std::string_view id) {
+    if (id.empty() || id.size() > kMaxSkinIdLength || id == "." || id == "..")
+        return false;
+    if (id.find("..") != std::string_view::npos)
+        return false;
+    for (unsigned char ch : id) {
+        if (ch < 0x20 || ch == 0x7f || ch == '/' || ch == '\\' || ch == ':' ||
+            ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' ||
+            ch == '|')
+            return false;
+    }
+    return true;
 }
 
 enum class PinyinScheme : uint8_t { Full = 0, Double = 1 };
@@ -116,6 +142,8 @@ struct GlobalSettings {
     bool detailedLogging = false;
     Shortcuts shortcuts = defaultShortcuts();
     CandidateLayout candidateLayout = CandidateLayout::Vertical;
+    CandidateRenderMode candidateRenderMode = CandidateRenderMode::DirectWrite;
+    std::string activeSkin = std::string(kDefaultSkinId);
     bool operator==(const GlobalSettings &) const = default;
 };
 
@@ -164,6 +192,7 @@ constexpr bool globalSettingsRequest(MessageType type) {
            type == MessageType::SetSettings ||
            type == MessageType::GetDictionaries ||
            type == MessageType::GetPlugins ||
+           type == MessageType::GetSkins ||
            type == MessageType::GetInputMethods ||
            type == MessageType::SetInputMethods ||
            type == MessageType::GetMethodConfig ||
@@ -218,6 +247,49 @@ struct PluginsReply {
     bool operator==(const PluginsReply &) const = default;
 };
 
+constexpr uint32_t kMaxSkins = 4096;
+enum class SkinSource : uint8_t { Builtin = 0, User = 1 };
+enum class SkinStatus : uint8_t { Valid = 0, Active = 1, Invalid = 2 };
+
+struct SkinInfo {
+    std::string id;
+    std::string name;
+    std::string author;
+    std::string description;
+    SkinSource source = SkinSource::User;
+    SkinStatus status = SkinStatus::Valid;
+    bool supportsLightDark = false;
+    std::string error;
+    bool operator==(const SkinInfo &) const = default;
+};
+
+struct SkinsReply {
+    std::string userDirectory;
+    bool webViewRuntimeAvailable = false;
+    bool rendererRunning = false;
+    std::string activeSkinId;
+    std::string loadedSkinId;
+    std::string rendererError;
+    std::vector<SkinInfo> skins;
+    bool operator==(const SkinsReply &) const = default;
+};
+
+struct RenderChannelRequest {
+    uint32_t dpi = 96;
+    uint32_t maxWidthPx = 1600;
+    uint32_t maxHeightPx = 1000;
+    bool operator==(const RenderChannelRequest &) const = default;
+};
+
+struct RenderChannelReply {
+    bool available = false;
+    uint64_t sectionHandle = 0;
+    uint64_t eventHandle = 0;
+    uint32_t totalBytes = 0;
+    uint64_t skinRevision = 0;
+    bool operator==(const RenderChannelReply &) const = default;
+};
+
 constexpr uint32_t kMaxCandidates = 32;
 
 struct Candidate {
@@ -250,6 +322,8 @@ struct KeyReply {
     bool hasNext = false;
     std::vector<Candidate> candidates;
     CandidateLayout candidateLayout = CandidateLayout::Vertical;
+    CandidateRenderMode activeRenderMode = CandidateRenderMode::DirectWrite;
+    uint64_t skinRevision = 0;
 };
 
 struct Frame {
@@ -378,6 +452,8 @@ encodeGlobalSettings(const GlobalSettings &settings) {
     for (const auto &keys : settings.shortcuts)
         writer.string(keys);
     writer.u8(static_cast<uint8_t>(settings.candidateLayout));
+    writer.u8(static_cast<uint8_t>(settings.candidateRenderMode));
+    writer.string(settings.activeSkin);
     return writer.take();
 }
 
@@ -399,10 +475,16 @@ inline bool readGlobalSettings(Reader &reader, GlobalSettings &settings) {
         if (!reader.string(keys, 512))
             return false;
     uint8_t candidateLayout = 0;
-    if (!reader.u8(candidateLayout))
+    uint8_t candidateRenderMode = 0;
+    if (!reader.u8(candidateLayout) || !reader.u8(candidateRenderMode) ||
+        !reader.string(result.activeSkin, kMaxSkinIdLength))
         return false;
     result.candidateLayout = static_cast<CandidateLayout>(candidateLayout);
-    if (!validCandidateLayout(result.candidateLayout))
+    result.candidateRenderMode =
+        static_cast<CandidateRenderMode>(candidateRenderMode);
+    if (!validCandidateLayout(result.candidateLayout) ||
+        !validCandidateRenderMode(result.candidateRenderMode) ||
+        !validSkinId(result.activeSkin))
         return false;
     settings = std::move(result);
     return true;
@@ -589,6 +671,123 @@ inline bool decodePluginsReply(const std::vector<uint8_t> &payload,
     return true;
 }
 
+inline std::vector<uint8_t> encodeSkinsReply(const SkinsReply &reply) {
+    Writer writer;
+    writer.string(reply.userDirectory);
+    writer.u8(reply.webViewRuntimeAvailable);
+    writer.u8(reply.rendererRunning);
+    writer.string(reply.activeSkinId);
+    writer.string(reply.loadedSkinId);
+    writer.string(reply.rendererError);
+    writer.u32(static_cast<uint32_t>(reply.skins.size()));
+    for (const auto &skin : reply.skins) {
+        writer.string(skin.id);
+        writer.string(skin.name);
+        writer.string(skin.author);
+        writer.string(skin.description);
+        writer.u8(static_cast<uint8_t>(skin.source));
+        writer.u8(static_cast<uint8_t>(skin.status));
+        writer.u8(skin.supportsLightDark);
+        writer.string(skin.error);
+    }
+    return writer.take();
+}
+
+inline bool decodeSkinsReply(const std::vector<uint8_t> &payload,
+                             SkinsReply &reply) {
+    Reader reader(payload.data(), payload.size());
+    SkinsReply result;
+    uint8_t runtime = 0, running = 0;
+    uint32_t count = 0;
+    if (!reader.string(result.userDirectory) || !reader.u8(runtime) ||
+        runtime > 1 || !reader.u8(running) || running > 1 ||
+        !reader.string(result.activeSkinId, kMaxSkinIdLength) ||
+        !reader.string(result.loadedSkinId, kMaxSkinIdLength) ||
+        !reader.string(result.rendererError, 1024) || !reader.u32(count) ||
+        count > kMaxSkins || count > reader.remaining() / 23) {
+        return false;
+    }
+    result.webViewRuntimeAvailable = runtime;
+    result.rendererRunning = running;
+    for (uint32_t i = 0; i < count; ++i) {
+        SkinInfo skin;
+        uint8_t source = 0, status = 0, dual = 0;
+        if (!reader.string(skin.id, kMaxSkinIdLength) ||
+            !validSkinId(skin.id) || !reader.string(skin.name, 512) ||
+            !reader.string(skin.author, 512) ||
+            !reader.string(skin.description, 2048) || !reader.u8(source) ||
+            source > static_cast<uint8_t>(SkinSource::User) ||
+            !reader.u8(status) ||
+            status > static_cast<uint8_t>(SkinStatus::Invalid) ||
+            !reader.u8(dual) || dual > 1 ||
+            !reader.string(skin.error, 1024)) {
+            return false;
+        }
+        skin.source = static_cast<SkinSource>(source);
+        skin.status = static_cast<SkinStatus>(status);
+        skin.supportsLightDark = dual;
+        result.skins.push_back(std::move(skin));
+    }
+    if (reader.remaining())
+        return false;
+    reply = std::move(result);
+    return true;
+}
+
+inline std::vector<uint8_t>
+encodeRenderChannelRequest(const RenderChannelRequest &request) {
+    Writer writer;
+    writer.u32(request.dpi);
+    writer.u32(request.maxWidthPx);
+    writer.u32(request.maxHeightPx);
+    return writer.take();
+}
+
+inline bool decodeRenderChannelRequest(const std::vector<uint8_t> &payload,
+                                       RenderChannelRequest &request) {
+    Reader reader(payload.data(), payload.size());
+    RenderChannelRequest result;
+    if (!reader.u32(result.dpi) || !reader.u32(result.maxWidthPx) ||
+        !reader.u32(result.maxHeightPx) || reader.remaining() ||
+        result.dpi < 48 || result.dpi > 960 || result.maxWidthPx == 0 ||
+        result.maxWidthPx > 16384 || result.maxHeightPx == 0 ||
+        result.maxHeightPx > 16384) {
+        return false;
+    }
+    request = result;
+    return true;
+}
+
+inline std::vector<uint8_t>
+encodeRenderChannelReply(const RenderChannelReply &reply) {
+    Writer writer;
+    writer.u8(reply.available);
+    writer.u64(reply.sectionHandle);
+    writer.u64(reply.eventHandle);
+    writer.u32(reply.totalBytes);
+    writer.u64(reply.skinRevision);
+    return writer.take();
+}
+
+inline bool decodeRenderChannelReply(const std::vector<uint8_t> &payload,
+                                     RenderChannelReply &reply) {
+    Reader reader(payload.data(), payload.size());
+    RenderChannelReply result;
+    uint8_t available = 0;
+    if (!reader.u8(available) || available > 1 ||
+        !reader.u64(result.sectionHandle) || !reader.u64(result.eventHandle) ||
+        !reader.u32(result.totalBytes) || !reader.u64(result.skinRevision) ||
+        reader.remaining()) {
+        return false;
+    }
+    result.available = available;
+    if (result.available &&
+        (!result.sectionHandle || !result.eventHandle || !result.totalBytes))
+        return false;
+    reply = result;
+    return true;
+}
+
 inline std::vector<uint8_t> encodeKeyReply(const KeyReply &reply) {
     Writer writer;
     writer.u8(reply.consumed);
@@ -618,6 +817,8 @@ inline std::vector<uint8_t> encodeKeyReply(const KeyReply &reply) {
         writer.string(candidate.comment);
     }
     writer.u8(static_cast<uint8_t>(reply.candidateLayout));
+    writer.u8(static_cast<uint8_t>(reply.activeRenderMode));
+    writer.u64(reply.skinRevision);
     return writer.take();
 }
 
@@ -662,11 +863,16 @@ inline bool decodeKeyReply(const std::vector<uint8_t> &payload,
         }
     }
     uint8_t candidateLayout = 0;
-    if (!reader.u8(candidateLayout) || reader.remaining()) {
+    uint8_t activeRenderMode = 0;
+    if (!reader.u8(candidateLayout) || !reader.u8(activeRenderMode) ||
+        !reader.u64(result.skinRevision) || reader.remaining()) {
         return false;
     }
     result.candidateLayout = static_cast<CandidateLayout>(candidateLayout);
-    if (!validCandidateLayout(result.candidateLayout))
+    result.activeRenderMode =
+        static_cast<CandidateRenderMode>(activeRenderMode);
+    if (!validCandidateLayout(result.candidateLayout) ||
+        !validCandidateRenderMode(result.activeRenderMode))
         return false;
     reply = std::move(result);
     return true;

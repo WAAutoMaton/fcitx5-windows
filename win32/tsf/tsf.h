@@ -1,11 +1,13 @@
 #pragma once
 
 #include "../ipc/diagnostic_log.h"
+#include "../ipc/renderframe.h"
 #include "../ipc/shortcuts.h"
 #include "aboutwindow.h"
 #include "candidateuielement.h"
 #include "candidatewindow.h"
 #include "langbaritem.h"
+#include "layeredcandidatewindow.h"
 #include "pipeclient.h"
 #include <atlcomcli.h>
 #include <bitset>
@@ -83,6 +85,20 @@ class Tsf : public ITfTextInputProcessorEx,
     void updateCandidates(TfEditCookie cookie, ITfContext *context,
                           const PipeClient::KeyReply &reply);
     void hideCandidates();
+    bool anyCandidateWindowVisible() const {
+        return candidates_.visible() || layeredCandidates_.visible();
+    }
+    bool ensureRenderChannel(uint32_t targetDpi);
+    void detachRenderChannel();
+    bool attachRenderChannelHandles(HANDLE section, HANDLE event,
+                                    uint32_t targetDpi);
+    bool tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
+                                RECT logicalAnchor, uint32_t targetDpi);
+    void presentCandidatesForAnchor(const PipeClient::KeyReply &reply,
+                                    HWND owner, RECT logicalAnchor);
+    void onRenderFrameReady();
+    void onRenderFallbackTimeout();
+    static VOID CALLBACK renderWaitCallback(PVOID context, BOOLEAN);
     bool publishCandidates(ITfContext *context,
                            const PipeClient::KeyReply &reply);
     void showCandidateUi(bool show);
@@ -191,6 +207,18 @@ class Tsf : public ITfTextInputProcessorEx,
     uint32_t displayedCursor_ = 0;
     std::bitset<256> handledKeys_;
     CandidateWindow candidates_;
+    LayeredCandidateWindow layeredCandidates_;
+    win32::ipc::FramePoolReader renderReader_;
+    HANDLE renderWait_ = nullptr;
+    uint32_t renderChannelDpi_ = 0;
+    win32::ipc::RenderedFrameMetadata renderMeta_{};
+    std::vector<uint8_t> renderPixels_;
+    HWND lastCandidateOwner_ = nullptr;
+    RECT lastCandidateAnchor_{};
+    bool hasCandidateAnchor_ = false;
+    bool renderFallbackPending_ = false;
+    static constexpr UINT kRenderFrameReadyMessage = WM_APP + 15;
+    static constexpr UINT_PTR kRenderFallbackTimerId = 2;
     AboutWindow about_;
     AuxiliaryUI aboutUi_;
     win32::i18n::TranslationMonitor translationMonitor_;

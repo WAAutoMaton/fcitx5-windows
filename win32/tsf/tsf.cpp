@@ -11,6 +11,7 @@ Tsf::Tsf() {
 }
 
 Tsf::~Tsf() {
+    detachRenderChannel();
     hideCandidates();
     about_.close();
     aboutUi_.reset();

@@ -22,6 +22,7 @@ constexpr const char *names[] = {"system", "zh-Hans", "zh-Hant",
                                "en",     "ja",      "ko"};
 static_assert(std::size(names) == static_cast<size_t>(UiLanguage::Korean) + 1);
 constexpr const char *candidateLayouts[] = {"vertical", "horizontal"};
+constexpr const char *candidateRenderModes[] = {"directwrite", "webview"};
 } // namespace
 
 UiLanguage matchLanguage(std::wstring_view name) {
@@ -131,11 +132,14 @@ bool readSettings(const std::filesystem::path &path,
         std::istringstream input(data);
         boost::property_tree::read_ini(input, tree);
         const auto version = tree.get<std::string>("General.Version");
-        const bool hasShortcuts = version == "3" || version == "4";
-        const bool hasCandidateLayout = version == "4";
+        const bool hasShortcuts =
+            version == "3" || version == "4" || version == "5";
+        const bool hasCandidateLayout = version == "4" || version == "5";
+        const bool hasRenderMode = version == "5";
         if (tree.size() != (hasShortcuts ? 2 : 1) ||
             (!hasShortcuts && version != "1" && version != "2") ||
             tree.get_child("General").size() != (version == "1"       ? 3
+                                                 : hasRenderMode      ? 7
                                                  : hasCandidateLayout ? 5
                                                                       : 4))
             return false;
@@ -183,6 +187,20 @@ bool readSettings(const std::filesystem::path &path,
             parsed.candidateLayout = static_cast<ipc::CandidateLayout>(
                 found - std::begin(candidateLayouts));
         }
+        if (hasRenderMode) {
+            const auto mode =
+                tree.get<std::string>("General.CandidateRenderMode");
+            const auto foundMode = std::find(std::begin(candidateRenderModes),
+                                             std::end(candidateRenderModes),
+                                             mode);
+            if (foundMode == std::end(candidateRenderModes))
+                return false;
+            parsed.candidateRenderMode = static_cast<ipc::CandidateRenderMode>(
+                foundMode - std::begin(candidateRenderModes));
+            parsed.activeSkin = tree.get<std::string>("General.ActiveSkin");
+            if (!ipc::validSkinId(parsed.activeSkin))
+                return false;
+        }
         settings = std::move(parsed);
         return true;
     } catch (...) {
@@ -195,7 +213,9 @@ ipc::SettingsError saveSettings(const std::filesystem::path &path,
                                 ipc::GlobalSettings &actual) {
     if (!ipc::validLanguage(requested.language) || !requested.revision ||
         !ipc::validShortcuts(requested.shortcuts) ||
-        !ipc::validCandidateLayout(requested.candidateLayout))
+        !ipc::validCandidateLayout(requested.candidateLayout) ||
+        !ipc::validCandidateRenderMode(requested.candidateRenderMode) ||
+        !ipc::validSkinId(requested.activeSkin))
         return ipc::SettingsError::Invalid;
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -222,7 +242,10 @@ ipc::SettingsError saveSettings(const std::filesystem::path &path,
     const bool changed = saved.language != requested.language ||
                          saved.detailedLogging != requested.detailedLogging ||
                          saved.shortcuts != requested.shortcuts ||
-                         saved.candidateLayout != requested.candidateLayout;
+                         saved.candidateLayout != requested.candidateLayout ||
+                         saved.candidateRenderMode !=
+                             requested.candidateRenderMode ||
+                         saved.activeSkin != requested.activeSkin;
     if (changed && saved.revision != requested.revision)
         return ipc::SettingsError::Conflict;
     if (changed && saved.revision == std::numeric_limits<uint64_t>::max())
@@ -231,16 +254,22 @@ ipc::SettingsError saveSettings(const std::filesystem::path &path,
     saved.detailedLogging = requested.detailedLogging;
     saved.shortcuts = requested.shortcuts;
     saved.candidateLayout = requested.candidateLayout;
+    saved.candidateRenderMode = requested.candidateRenderMode;
+    saved.activeSkin = requested.activeSkin;
     if (changed)
         ++saved.revision;
     boost::property_tree::ptree tree;
-    tree.put("General.Version", "4");
+    tree.put("General.Version", "5");
     tree.put("General.Language", names[static_cast<unsigned>(saved.language)]);
     tree.put("General.Revision", std::to_string(saved.revision));
     tree.put("General.DetailedLogging",
              saved.detailedLogging ? "true" : "false");
     tree.put("General.CandidateLayout",
              candidateLayouts[static_cast<unsigned>(saved.candidateLayout)]);
+    tree.put(
+        "General.CandidateRenderMode",
+        candidateRenderModes[static_cast<unsigned>(saved.candidateRenderMode)]);
+    tree.put("General.ActiveSkin", saved.activeSkin);
     for (size_t i = 0; i < saved.shortcuts.size(); ++i) {
         auto value = saved.shortcuts[i];
         std::replace(value.begin(), value.end(), '\n', ';');

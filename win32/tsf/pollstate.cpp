@@ -33,7 +33,16 @@ LRESULT CALLBACK Tsf::messageWindowProc(HWND window, UINT message,
         reinterpret_cast<Tsf *>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self && message == WM_TIMER) {
         self->AddRef();
-        self->pollState();
+        if (wParam == kRenderFallbackTimerId)
+            self->onRenderFallbackTimeout();
+        else
+            self->pollState();
+        self->Release();
+        return 0;
+    }
+    if (self && message == kRenderFrameReadyMessage) {
+        self->AddRef();
+        self->onRenderFrameReady();
         self->Release();
         return 0;
     }
@@ -137,6 +146,7 @@ void Tsf::pollState() {
     }
     pollServiceTask();
     if (!win32::ipc::clientInstallationAllowsUse()) {
+        detachRenderChannel();
         pipe_.disconnect();
         clearRemoteContext();
         hideCandidates();
@@ -178,6 +188,7 @@ void Tsf::pollState() {
     }
     PipeClient::KeyReply reply;
     if (!pipe_.poll(remoteContextId_, reply)) {
+        detachRenderChannel();
         clearRemoteContext();
         pipe_.disconnect();
         nextReconnect_ = GetTickCount64() + 2000;
@@ -194,7 +205,7 @@ void Tsf::pollState() {
         hideCandidates();
     }
     if (!reply.commit.empty() || !reply.preedit.empty() || composition_ ||
-        !reply.candidates.empty() || candidates_.visible()) {
+        !reply.candidates.empty() || anyCandidateWindowVisible()) {
         submitSnapshot(std::move(reply), false);
     } else {
         acceptInputMethod(reply);

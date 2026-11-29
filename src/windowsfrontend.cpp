@@ -329,6 +329,8 @@ WindowsPipeServer::WindowsPipeServer(Instance &instance,
     if (i18n::readSettings(uiSettingsFile_, global)) {
         shortcuts_ = global.shortcuts;
         candidateLayout_ = global.candidateLayout;
+        candidateRenderMode_ = global.candidateRenderMode;
+        activeSkin_ = global.activeSkin;
     }
     // Windows owns method selection; upstream default hotkeys must not remain
     // active after the user replaces or clears the Windows shortcuts.
@@ -348,9 +350,18 @@ ipc::KeyReply WindowsPipeServer::snapshot(WindowsInputContext &context,
     reply.settingsRevision = settingsEpoch_;
     reply.detailedLogging = detailedLogging_;
     reply.candidateLayout = candidateLayout_;
+    reply.activeRenderMode = render_.activeRenderMode();
+    reply.skinRevision = render_.skinRevision();
     context.updateCandidateIdentity(reply);
     reply.statusMenuRevision =
         statusMenus_.at(context.id())->revision(reply.inputMethod);
+    context.setLastPublishedReply(reply);
+    if (context.hasFocus() && focusedContext_ == context.id()) {
+        if (const auto owner = owners_.find(context.id());
+            owner != owners_.end()) {
+            render_.publishCandidateUpdate(owner->second, context.id(), reply);
+        }
+    }
     if (diagnostic::coreLogger().enabled())
         diagnostic::coreLogger().event(
             diagnostic::Level::Debug, "core_snapshot",
@@ -376,6 +387,7 @@ void WindowsPipeServer::start() {
     if (!stopEvent_) {
         return;
     }
+    render_.start(candidateRenderMode_, activeSkin_, detailedLogging_);
     thread_ = std::thread([this]() { run(false); });
     inputThread_ = std::thread([this]() { run(true); });
 }
@@ -395,6 +407,7 @@ void WindowsPipeServer::stop() {
         client.thread.join();
     }
     clients_.clear();
+    render_.stop();
     statusMenus_.clear();
     contexts_.clear();
     owners_.clear();
@@ -525,6 +538,7 @@ void WindowsPipeServer::runClient(HANDLE pipe, uint64_t clientId,
         CloseHandle(pipe);
         return;
     }
+    render_.registerClientProcess(clientId, peerPid);
     restricted = restricted || caller.appContainer;
     previousRequest = hello.requestId;
     ipc::Writer version;
@@ -600,6 +614,7 @@ void WindowsPipeServer::runClient(HANDLE pipe, uint64_t clientId,
     }
     DisconnectNamedPipe(pipe);
     CloseHandle(pipe);
+    render_.detachClient(clientId);
     dispatcher_.schedule([this, clientId] {
         for (auto iter = owners_.begin(); iter != owners_.end();) {
             if (iter->second == clientId) {
@@ -709,8 +724,24 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         if (reply.error == ipc::SettingsError::None) {
             shortcuts_ = reply.settings.shortcuts;
             candidateLayout_ = reply.settings.candidateLayout;
+            candidateRenderMode_ = reply.settings.candidateRenderMode;
+            activeSkin_ = reply.settings.activeSkin;
             detailedLogging_ = reply.settings.detailedLogging;
             applyDiagnosticLogging(detailedLogging_);
+            render_.applySettings(
+                candidateRenderMode_, activeSkin_, detailedLogging_,
+                request.type == MessageType::SetGlobalSettings);
+            if (focusedContext_ && contexts_.contains(focusedContext_) &&
+                owners_.contains(focusedContext_)) {
+                auto latest =
+                    contexts_.at(focusedContext_)->lastPublishedReply();
+                latest.candidateLayout = candidateLayout_;
+                latest.activeRenderMode = render_.activeRenderMode();
+                latest.skinRevision = render_.skinRevision();
+                contexts_.at(focusedContext_)->setLastPublishedReply(latest);
+                render_.publishCandidateUpdate(owners_.at(focusedContext_),
+                                               focusedContext_, latest);
+            }
         }
         if (diagnostic::coreLogger().enabled())
             diagnostic::coreLogger().event(
@@ -778,6 +809,36 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         response.payload =
             ipc::encodePluginsReply(pluginSnapshot(instance_.addonManager()));
         break;
+    case MessageType::GetSkins:
+        response.type = MessageType::SkinsReply;
+        response.payload = ipc::encodeSkinsReply(render_.skinsSnapshot());
+        break;
+    case MessageType::AttachRenderChannel: {
+        ipc::RenderChannelRequest channelReq;
+        ipc::RenderChannelReply channelReply;
+        if (!ipc::decodeRenderChannelRequest(request.payload, channelReq) ||
+            !render_.attachChannel(clientId, channelReq, channelReply)) {
+            response.type = MessageType::Error;
+            writer.string("invalid render channel request");
+            response.payload = writer.take();
+            break;
+        }
+        if (channelReply.available && focusedContext_ == request.contextId &&
+            contexts_.contains(request.contextId)) {
+            auto latest =
+                contexts_.at(request.contextId)->lastPublishedReply();
+            latest.candidateLayout = candidateLayout_;
+            latest.activeRenderMode = render_.activeRenderMode();
+            latest.skinRevision = render_.skinRevision();
+            if (!latest.candidates.empty()) {
+                render_.publishCandidateUpdate(clientId, request.contextId,
+                                               latest);
+            }
+        }
+        response.type = MessageType::RenderChannelReply;
+        response.payload = ipc::encodeRenderChannelReply(channelReply);
+        break;
+    }
     case MessageType::GetDictionaries: {
         response.type = MessageType::DictionariesReply;
         const auto dictionaries = dictionaries_.snapshot();
@@ -893,6 +954,8 @@ void WindowsPipeServer::process(const ipc::Frame &request,
             iter->second->takeCommit();
             iter->second->shortcutKeys.reset();
             iter->second->focusOut();
+            iter->second->setLastPublishedReply({});
+            render_.publishCandidateClear(clientId, request.contextId);
         }
         response.payload = writer.take();
         break;
@@ -907,6 +970,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                 iter->second->shortcutKeys.reset();
                 iter->second->focusOut();
             }
+            render_.publishCandidateClear(clientId, request.contextId);
             statusMenus_.erase(request.contextId);
             if (focusedContext_ == request.contextId)
                 focusedContext_ = 0;

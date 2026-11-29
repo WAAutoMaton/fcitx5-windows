@@ -1149,6 +1149,101 @@ msgctxt "input-method"
 msgid "Wubi Pinyin"
 msgstr "五筆拼音"
 
+#: win32/settings/SettingsWindow.cpp:108
+msgctxt "settings"
+msgid "Active"
+msgstr "使用中"
+
+#: win32/settings/SettingsWindow.cpp:110
+msgctxt "settings"
+msgid "Invalid"
+msgstr "無效"
+
+#: win32/settings/SettingsWindow.cpp:112
+msgctxt "settings"
+msgid "Available"
+msgstr "可用"
+
+#: win32/settings/SettingsWindow.cpp:291
+msgctxt "settings"
+msgid "Skins"
+msgstr "外觀主題"
+
+#: win32/settings/SettingsWindow.cpp:292
+msgctxt "settings"
+msgid "Use WebView skin rendering"
+msgstr "使用 WebView 主題渲染"
+
+#: win32/settings/SettingsWindow.cpp:294
+msgctxt "settings"
+msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
+msgstr "使用 WebView2 與自訂主題渲染候選視窗（無法使用時自動退回 DirectWrite 原生渲染）。"
+
+#: win32/settings/SettingsWindow.cpp:297
+msgctxt "settings"
+msgid "Open Skin Folder"
+msgstr "開啟主題資料夾"
+
+#: win32/settings/SettingsWindow.cpp:298
+msgctxt "settings"
+msgid "Refresh"
+msgstr "重新整理"
+
+#: win32/settings/SettingsWindow.cpp:2695
+msgctxt "settings"
+msgid "Current render mode: DirectWrite"
+msgstr "目前渲染模式：DirectWrite 原生渲染"
+
+#: win32/settings/SettingsWindow.cpp:2719
+msgctxt "settings"
+msgid "Current skin: {0}"
+msgstr "目前載入的主題：{0}"
+
+#: win32/settings/SettingsWindow.cpp:2731
+msgctxt "settings"
+msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
+msgstr "未偵測到 WebView2 執行階段，目前已自動退回 DirectWrite 渲染。"
+
+#: win32/settings/SettingsWindow.cpp:2735
+msgctxt "settings"
+msgid "Renderer status: {0}"
+msgstr "渲染器狀態：{0}"
+
+#: win32/settings/SettingsWindow.cpp:2739
+msgctxt "settings"
+msgid "WebView2 renderer is running."
+msgstr "WebView2 渲染處理程序執行中。"
+
+#: win32/settings/SettingsWindow.cpp:2744
+msgctxt "settings"
+msgid "WebView2 Runtime ready (starts automatically when needed)."
+msgstr "WebView2 執行階段已就緒（需要時自動啟動）。"
+
+#: win32/settings/SettingsWindow.cpp:2780
+msgctxt "settings"
+msgid "Built-in"
+msgstr "內建"
+
+#: win32/settings/SettingsWindow.cpp:2781
+msgctxt "settings"
+msgid "User"
+msgstr "使用者"
+
+#: win32/settings/SettingsWindow.cpp:2783
+msgctxt "settings"
+msgid "Light/Dark"
+msgstr "深淺色自動調整"
+
+#: win32/settings/SettingsWindow.cpp:2849
+msgctxt "settings"
+msgid "No skins"
+msgstr "沒有可用的主題"
+
+#: win32/settings/SettingsWindow.cpp:2886
+msgctxt "settings"
+msgid "Cannot open the skin folder."
+msgstr "無法開啟主題資料夾。"
+
 #~ msgctxt "settings"
 #~ msgid "User Data Folder"
 #~ msgstr "使用者資料資料夾"

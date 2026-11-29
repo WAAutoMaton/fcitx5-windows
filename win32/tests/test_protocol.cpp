@@ -1,4 +1,5 @@
 #include "../ipc/protocol.h"
+#include "../ipc/renderprotocol.h"
 #include <cassert>
 #include <string>
 
@@ -10,7 +11,7 @@ int main() {
     wideIds.requestId = 0x8877665544332211ULL;
     wideIds.contextId = 0xffeeddccbbaa0099ULL;
     const std::vector<uint8_t> expected = {
-        0x58, 0x43, 0x57, 0x46, 17,   0,    8,    0,    0,    0,
+        0x58, 0x43, 0x57, 0x46, 18,   0,    8,    0,    0,    0,
         0,    0,    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
         0x99, 0,    0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
     assert(encodeFrame(wideIds) == expected && expected.size() == kHeaderSize);
@@ -27,19 +28,40 @@ int main() {
     assert(globalSettingsRequest(MessageType::StopServices));
     assert(globalSettingsRequest(MessageType::GetGlobalSettings));
     assert(globalSettingsRequest(MessageType::SetGlobalSettings));
-    assert(kVersion == 17);
+    assert(globalSettingsRequest(MessageType::GetSkins));
+    assert(!globalSettingsRequest(MessageType::AttachRenderChannel));
+    assert(kVersion == 18);
     assert(validLanguage(UiLanguage::Japanese, false));
     assert(validLanguage(UiLanguage::Korean, false));
     assert(!validLanguage(static_cast<UiLanguage>(
         static_cast<uint8_t>(UiLanguage::Korean) + 1)));
+    assert(validSkinId("macos-default"));
+    assert(validSkinId("win11-fluent"));
+    assert(!validSkinId(""));
+    assert(!validSkinId(".."));
+    assert(!validSkinId("../escape"));
+    assert(!validSkinId("dir/name"));
+    assert(!validSkinId("dir\\name"));
+    assert(!validSkinId("C:skin"));
     GlobalSettings global{UiLanguage::TraditionalChinese, 42, true};
     global.candidateLayout = CandidateLayout::Horizontal;
+    global.candidateRenderMode = CandidateRenderMode::WebView;
+    global.activeSkin = "win11-fluent";
     GlobalSettings restoredGlobal;
     assert(decodeGlobalSettings(encodeGlobalSettings(global), restoredGlobal) &&
            restoredGlobal == global);
     auto globalPayload = encodeGlobalSettings(global);
-    globalPayload.back() = 2;
+    const size_t layoutOffset =
+        globalPayload.size() - (4 + global.activeSkin.size()) - 2;
+    globalPayload[layoutOffset] = 2;
     assert(!decodeGlobalSettings(globalPayload, restoredGlobal));
+    globalPayload = encodeGlobalSettings(global);
+    globalPayload[layoutOffset + 1] = 2;
+    assert(!decodeGlobalSettings(globalPayload, restoredGlobal));
+    auto badSkinGlobal = global;
+    badSkinGlobal.activeSkin = "../bad";
+    assert(!decodeGlobalSettings(encodeGlobalSettings(badSkinGlobal),
+                                 restoredGlobal));
     globalPayload = encodeGlobalSettings(global);
     globalPayload[9] = 2;
     assert(!decodeGlobalSettings(globalPayload, restoredGlobal));
@@ -118,6 +140,8 @@ int main() {
     snapshot.settingsRevision = 7;
     snapshot.detailedLogging = true;
     snapshot.candidateLayout = CandidateLayout::Horizontal;
+    snapshot.activeRenderMode = CandidateRenderMode::WebView;
+    snapshot.skinRevision = 77;
     snapshot.statusMenuRevision = 99;
     snapshot.inputMethodSubMode = "schema";
     snapshot.inputMethodSubModeLabel = "S";
@@ -129,7 +153,9 @@ int main() {
     assert(decodeKeyReply(payload, reply));
     assert(reply.consumed && reply.detailedLogging &&
            reply.candidateLayout == CandidateLayout::Horizontal &&
-           reply.preedit == "nihao" && reply.preeditCursor == 5);
+           reply.activeRenderMode == CandidateRenderMode::WebView &&
+           reply.skinRevision == 77 && reply.preedit == "nihao" &&
+           reply.preeditCursor == 5);
     assert(reply.revision == 42 && reply.settingsRevision == 7 &&
            reply.candidateGeneration == 11 && reply.statusMenuRevision == 99 &&
            reply.inputMethodSubMode == "schema" &&
@@ -144,8 +170,11 @@ int main() {
     }
     const auto emptyReply = encodeKeyReply(KeyReply{});
     auto invalidLayout = emptyReply;
-    invalidLayout.back() = 2;
+    invalidLayout[invalidLayout.size() - 10] = 2;
     assert(!decodeKeyReply(invalidLayout, reply));
+    auto invalidRenderMode = emptyReply;
+    invalidRenderMode[invalidRenderMode.size() - 9] = 2;
+    assert(!decodeKeyReply(invalidRenderMode, reply));
     auto invalidLogging = emptyReply;
     // Flags, nine string lengths, preedit cursor and two revisions.
     invalidLogging[2 + 9 * 4 + 4 + 2 * 8] = 2;
@@ -303,5 +332,60 @@ int main() {
     request.values.push_back(request.values.front());
     assert(!decodeMethodConfigRequest(encodeMethodConfigRequest(request),
                                       restoredRequest));
+
+    SkinsReply skins;
+    skins.userDirectory = "C:/Users/test/AppData/Roaming/Fcitx5/skins";
+    skins.webViewRuntimeAvailable = true;
+    skins.rendererRunning = true;
+    skins.activeSkinId = "win11-fluent";
+    skins.loadedSkinId = "win11-fluent";
+    skins.skins = {
+        {"macos-default", "macOS Default", "Fcitx5", "Default adaptive skin",
+         SkinSource::Builtin, SkinStatus::Valid, true, {}},
+        {"win11-fluent", "Windows 11 Fluent", "Fcitx5", "Fluent acrylic skin",
+         SkinSource::User, SkinStatus::Active, true, {}},
+        {"broken", "broken", {}, {}, SkinSource::User, SkinStatus::Invalid,
+         false, "missing config"}};
+    SkinsReply restoredSkins;
+    const auto skinsPayload = encodeSkinsReply(skins);
+    assert(decodeSkinsReply(skinsPayload, restoredSkins) &&
+           restoredSkins == skins);
+    for (size_t n = 0; n < skinsPayload.size(); ++n) {
+        assert(!decodeSkinsReply(
+            {skinsPayload.begin(), skinsPayload.begin() + n}, restoredSkins));
+    }
+
+    RenderChannelRequest channelReq{144, 1920, 1080}, restoredChannelReq;
+    assert(decodeRenderChannelRequest(encodeRenderChannelRequest(channelReq),
+                                      restoredChannelReq) &&
+           restoredChannelReq == channelReq);
+    assert(!decodeRenderChannelRequest(encodeRenderChannelRequest({0, 100, 100}),
+                                       restoredChannelReq));
+
+    RenderChannelReply channelReply{true, 0x1234, 0x5678, 12583424, 3},
+        restoredChannelReply;
+    assert(decodeRenderChannelReply(encodeRenderChannelReply(channelReply),
+                                    restoredChannelReply) &&
+           restoredChannelReply == channelReply);
+    assert(!decodeRenderChannelReply(
+        encodeRenderChannelReply({true, 0, 0x5678, 1024, 1}),
+        restoredChannelReply));
+
+    RendererUpdateCandidatesMsg renderUpdate;
+    renderUpdate.clientId = 5;
+    renderUpdate.contextId = 9;
+    renderUpdate.revision = 44;
+    renderUpdate.candidateGeneration = 12;
+    renderUpdate.skinRevision = 3;
+    renderUpdate.dpi = 144;
+    renderUpdate.layout = CandidateLayout::Horizontal;
+    renderUpdate.hasNext = true;
+    renderUpdate.selected = 0;
+    renderUpdate.candidates = {{"你好", "1", "ni hao"}};
+    RendererUpdateCandidatesMsg restoredRenderUpdate;
+    assert(decodeRendererUpdateCandidates(
+               encodeRendererUpdateCandidates(renderUpdate),
+               restoredRenderUpdate) &&
+           restoredRenderUpdate == renderUpdate);
     return 0;
 }

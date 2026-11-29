@@ -63,6 +63,10 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
     winrt::fire_and_forget openDictionaryFolder();
     winrt::fire_and_forget refreshPlugins();
     winrt::fire_and_forget openPluginFolder();
+    winrt::fire_and_forget refreshSkins(bool force = false);
+    winrt::fire_and_forget openSkinFolder();
+    void updateSkinModeVisibility();
+    void renderSkinList();
     winrt::fire_and_forget refreshLogStatus(bool openFolder = false);
     void busy(bool enabled);
     winrt::Microsoft::UI::Xaml::Window window_{nullptr};
@@ -74,13 +78,18 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
         candidateLayoutLabel_{nullptr}, openPluginFolderText_{nullptr},
         detailedLoggingLabel_{nullptr}, loggingPrivacy_{nullptr},
         logFolderLabel_{nullptr}, openLogFolderText_{nullptr},
-        logStatistics_{nullptr}, dictionaryFolderText_{nullptr};
+        logStatistics_{nullptr}, dictionaryFolderText_{nullptr},
+        skinRenderModeLabel_{nullptr}, skinRenderModeHint_{nullptr},
+        skinModeSummary_{nullptr}, currentSkinInfo_{nullptr},
+        skinRuntimeStatus_{nullptr}, openSkinFolderText_{nullptr},
+        refreshSkinsText_{nullptr}, skinDirectory_{nullptr},
+        skinStatus_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button add_{nullptr},
         remove_{nullptr}, up_{nullptr}, down_{nullptr}, reset_{nullptr},
         cancel_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TabViewItem dictionaryTab_{nullptr},
         generalTab_{nullptr}, developerTab_{nullptr}, pluginTab_{nullptr},
-        shortcutsTab_{nullptr};
+        shortcutsTab_{nullptr}, skinTab_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::StackPanel shortcutOptions_{nullptr};
     std::vector<winrt::Microsoft::UI::Xaml::FrameworkElement> editors_;
     ipc::InputMethodsReply catalog_;
@@ -126,6 +135,17 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
     winrt::Microsoft::UI::Xaml::Controls::Button pluginFolder_{nullptr};
     ipc::PluginsReply pluginReply_;
     bool pluginRefresh_ = false;
+    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch webViewRenderMode_{
+        nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Grid skinWebViewPanel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button skinFolder_{nullptr},
+        refreshSkins_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ListView skins_{nullptr};
+    ipc::SkinsReply skinReply_;
+    std::vector<std::string> skinIds_;
+    std::string selectedSkinDraft_{ipc::kDefaultSkinId};
+    bool skinRefresh_ = false;
+    bool skinConnected_ = false;
     winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
     ipc::DictionariesReply dictionaryReply_;
     bool dictionaryRefresh_ = false;

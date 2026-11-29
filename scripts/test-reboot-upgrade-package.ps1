@@ -13,10 +13,10 @@ if (!$IsccPath) { $IsccPath = [IO.Path]::GetFullPath("$env:LOCALAPPDATA/Programs
 $temporary = Join-Path $root "build/reboot-package-test $([guid]::NewGuid().ToString('N'))"
 $prefix = Join-Path $temporary 'stage'
 try {
-    foreach ($directory in @('bin', 'tsf', 'settings', 'setup', 'licenses')) {
+    foreach ($directory in @('bin', 'tsf', 'render', 'settings', 'setup', 'licenses')) {
         New-Item -ItemType Directory -Force (Join-Path $prefix $directory) | Out-Null
     }
-    foreach ($file in @('bin/Fcitx5.exe', 'settings/Fcitx5Settings.exe', 'setup/Fcitx5SetupHelper.exe')) {
+    foreach ($file in @('bin/Fcitx5.exe', 'render/Fcitx5Renderer.exe', 'settings/Fcitx5Settings.exe', 'setup/Fcitx5SetupHelper.exe')) {
         Copy-Item -LiteralPath "$TsfBuild/setup/Fcitx5SetupHelper.exe" -Destination (Join-Path $prefix $file)
     }
     Copy-Item -LiteralPath "$TsfBuild/setup/Fcitx5Upgrade.exe" -Destination "$prefix/setup/Fcitx5Upgrade.exe"

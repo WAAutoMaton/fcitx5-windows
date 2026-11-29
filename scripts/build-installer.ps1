@@ -25,7 +25,7 @@ foreach ($path in @($Prefix, $Dependencies, $Output)) {
     }
 }
 foreach ($file in @('bin/Fcitx5.exe', 'tsf/fcitx5-x86_64.dll', 'tsf/x86/fcitx5-x86.dll',
-        'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
+        'render/Fcitx5Renderer.exe', 'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
     if (!(Test-Path -LiteralPath (Join-Path $Prefix $file) -PathType Leaf)) {
         throw "Missing staged installer file: $file"
     }
@@ -86,7 +86,7 @@ New-Item -ItemType Directory -Force $metadata | Out-Null
 $runtimeManifest = Join-Path $metadata "$PackageName.runtime.json"
 $runtimeFiles = Join-Path $metadata "$PackageName.files.iss"
 $runtime = @()
-foreach ($directory in @('bin', 'lib', 'share', 'tsf', 'settings', 'licenses', 'plugins')) {
+foreach ($directory in @('bin', 'lib', 'share', 'tsf', 'render', 'settings', 'licenses', 'plugins')) {
     $path = Join-Path $Prefix $directory
     if (Test-Path -LiteralPath $path) {
         $linked = @(Get-ChildItem -LiteralPath $path -Recurse -Force | Where-Object {

@@ -2,7 +2,9 @@ find_package(Intl REQUIRED)
 add_executable(Fcitx5
     main.cpp
     ../win32/ipc/diagnostic_log.cpp
+    ../win32/ipc/skinloader.cpp
     windowsfrontend.cpp
+    windowsrender.cpp
     windowsstatusmenu.cpp
     windowslogging.cpp
     windowsplugins.cpp
@@ -29,6 +31,12 @@ target_include_directories(Fcitx5 PRIVATE "${CMAKE_SOURCE_DIR}/win32/ipc")
 
 install(TARGETS Fcitx5 DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES windowskeyboard.conf DESTINATION "${CMAKE_INSTALL_DATADIR}/fcitx5/addon")
+install(FILES
+    ../win32/skins/macos-default.conf
+    ../win32/skins/win11-fluent.conf
+    ../win32/skins/black-gold.conf
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/fcitx5/skins"
+)
 
 option(ENABLE_WINDOWS_STATUS_MENU_TESTS "Build isolated status-menu bridge tests" OFF)
 if(ENABLE_WINDOWS_STATUS_MENU_TESTS)

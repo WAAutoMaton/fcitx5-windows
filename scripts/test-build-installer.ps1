@@ -59,7 +59,8 @@ try {
     [void][Management.Automation.Language.Parser]::ParseFile($entry, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count) { throw "Parse error in $entry" }
     foreach ($file in @('bin/Fcitx5.exe', 'tsf/fcitx5-x86_64.dll', 'tsf/x86/fcitx5-x86.dll',
-            'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
+            'render/Fcitx5Renderer.exe', 'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe',
+            'settings/Fcitx5Settings.exe')) {
         $path = Join-Path $prefix $file
         New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
         Set-Content -LiteralPath $path -Value 'fixture' -Encoding ascii
@@ -77,6 +78,11 @@ try {
         $x86Bytes = [IO.File]::ReadAllBytes($x86Path)
         Remove-Item -LiteralPath $x86Path
         Assert-Failure { & $entry -Prefix $prefix -Output $output -SkipRuntimes -WhatIf } 'Missing staged installer file: tsf/x86/fcitx5-x86.dll'
+        [IO.File]::WriteAllBytes($x86Path, $x86Bytes)
+        $renderer = Join-Path $prefix 'render/Fcitx5Renderer.exe'
+        Remove-Item -LiteralPath $renderer
+        Assert-Failure { & $entry -Prefix $prefix -Output $output -SkipRuntimes -WhatIf } 'Missing staged installer file: render/Fcitx5Renderer.exe'
+        Set-Content -LiteralPath $renderer -Value 'fixture' -Encoding ascii
         $wrongMachine = $x86Bytes.Clone()
         [BitConverter]::GetBytes([uint16]0x8664).CopyTo($wrongMachine, 68)
         [IO.File]::WriteAllBytes($x86Path, $wrongMachine)
@@ -121,7 +127,7 @@ try {
             }
         }
         # Full packages must own plugin DLLs, data and licenses just like Core files.
-        foreach ($relative in @('plugins/example/lib/fcitx5/example.dll',
+        foreach ($relative in @('render/Fcitx5Renderer.exe', 'plugins/example/lib/fcitx5/example.dll',
                 'plugins/example/share/libime/example.dict', 'plugins/example/licenses/LICENSE')) {
             $file = Join-Path $prefix $relative
             New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
@@ -137,7 +143,7 @@ try {
         foreach ($relative in @('plugins/example/lib/fcitx5/example.dll',
                 'plugins/example/share/libime/example.dict', 'plugins/example/licenses/LICENSE')) {
             if (@($fullManifest.files | Where-Object path -eq $relative).Count -ne 1) {
-                throw "Full installer is missing plugin payload: $relative"
+                throw "Full installer is missing runtime payload: $relative"
             }
         }
         if ($testState.CompilerCalls.Count -ne 2 -or $testState.CompilerCalls[1] -notcontains '/DBundleRuntimes=1') {

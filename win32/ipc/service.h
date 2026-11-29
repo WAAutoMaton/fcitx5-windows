@@ -315,7 +315,7 @@ class ServiceController {
         state.disabled = 1;
         save(state);
         std::exception_ptr failure;
-        for (const auto role : {L"Settings", L"Core"}) {
+        for (const auto role : {L"Settings", L"Renderer", L"Core"}) {
             try {
                 stopProcess(role);
             } catch (...) {

@@ -1153,3 +1153,98 @@ msgstr ""
 msgctxt "input-method"
 msgid "Wubi Pinyin"
 msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:108
+msgctxt "settings"
+msgid "Active"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:110
+msgctxt "settings"
+msgid "Invalid"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:112
+msgctxt "settings"
+msgid "Available"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:291
+msgctxt "settings"
+msgid "Skins"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:292
+msgctxt "settings"
+msgid "Use WebView skin rendering"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:294
+msgctxt "settings"
+msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:297
+msgctxt "settings"
+msgid "Open Skin Folder"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:298
+msgctxt "settings"
+msgid "Refresh"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2695
+msgctxt "settings"
+msgid "Current render mode: DirectWrite"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2719
+msgctxt "settings"
+msgid "Current skin: {0}"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2731
+msgctxt "settings"
+msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2735
+msgctxt "settings"
+msgid "Renderer status: {0}"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2739
+msgctxt "settings"
+msgid "WebView2 renderer is running."
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2744
+msgctxt "settings"
+msgid "WebView2 Runtime ready (starts automatically when needed)."
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2780
+msgctxt "settings"
+msgid "Built-in"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2781
+msgctxt "settings"
+msgid "User"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2783
+msgctxt "settings"
+msgid "Light/Dark"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2849
+msgctxt "settings"
+msgid "No skins"
+msgstr ""
+
+#: win32/settings/SettingsWindow.cpp:2886
+msgctxt "settings"
+msgid "Cannot open the skin folder."
+msgstr ""

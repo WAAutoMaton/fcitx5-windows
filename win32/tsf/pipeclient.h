@@ -60,6 +60,10 @@ class PipeClient {
                            ipc::GlobalSettingsReply &reply);
     bool getDictionaries(ipc::DictionariesReply &reply);
     bool getPlugins(ipc::PluginsReply &reply);
+    bool getSkins(ipc::SkinsReply &reply);
+    bool attachRenderChannel(uint64_t contextId,
+                             const ipc::RenderChannelRequest &request,
+                             ipc::RenderChannelReply &reply);
     bool setSettings(const ipc::PinyinSettings &settings,
                      ipc::SettingsReply &reply);
     bool openSettings(ipc::SettingsReply &reply);

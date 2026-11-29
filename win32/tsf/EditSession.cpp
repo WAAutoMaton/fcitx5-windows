@@ -187,6 +187,10 @@ bool Tsf::requestCandidatePosition() {
     if (candidateLayoutPending_ &&
         GetTickCount64() >= candidateLayoutDeadline_) {
         candidates_.hide();
+        layeredCandidates_.hide();
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
         if (candidateElement_)
             candidateElement_->setVisible(false);
     }
@@ -238,7 +242,13 @@ void Tsf::refreshCandidatePosition(TfEditCookie cookie, ITfContext *context,
 }
 
 void Tsf::hideCandidates() {
+    if (renderFallbackPending_ && messageWindow_)
+        KillTimer(messageWindow_, kRenderFallbackTimerId);
+    renderFallbackPending_ = false;
+    hasCandidateAnchor_ = false;
+    lastCandidateOwner_ = nullptr;
     candidates_.hide();
+    layeredCandidates_.hide();
     auto element = candidateElement_;
     candidateElement_.Release();
     const auto id = candidateElementId_;
@@ -262,7 +272,11 @@ void Tsf::hideCandidates() {
 void Tsf::showCandidateUi(bool show) {
     showOwnCandidates_ = show;
     if (!show) {
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         if (candidateElement_)
             candidateElement_->setVisible(false);
     } else if (messageWindow_ && !candidateRefreshPosted_) {
@@ -270,6 +284,182 @@ void Tsf::showCandidateUi(bool show) {
             PostMessageW(messageWindow_, kRefreshCandidateMessage, 0, 0) !=
             FALSE;
     }
+}
+
+VOID CALLBACK Tsf::renderWaitCallback(PVOID context, BOOLEAN) {
+    if (const auto hwnd = static_cast<HWND>(context)) {
+        PostMessageW(hwnd, kRenderFrameReadyMessage, 0, 0);
+    }
+}
+
+void Tsf::detachRenderChannel() {
+    if (renderFallbackPending_ && messageWindow_) {
+        KillTimer(messageWindow_, kRenderFallbackTimerId);
+    }
+    renderFallbackPending_ = false;
+    if (renderWait_) {
+        UnregisterWaitEx(renderWait_, INVALID_HANDLE_VALUE);
+        renderWait_ = nullptr;
+    }
+    renderReader_.close();
+    renderChannelDpi_ = 0;
+}
+
+bool Tsf::attachRenderChannelHandles(HANDLE section, HANDLE event,
+                                     uint32_t targetDpi) {
+    detachRenderChannel();
+    if (!renderReader_.attachOwned(section, event,
+                                   win32::ipc::kRenderPoolTotalBytes)) {
+        return false;
+    }
+    renderChannelDpi_ = targetDpi;
+    if (messageWindow_) {
+        if (!RegisterWaitForSingleObject(&renderWait_,
+                                         renderReader_.eventHandle(),
+                                         renderWaitCallback, messageWindow_,
+                                         INFINITE, WT_EXECUTEINWAITTHREAD)) {
+            renderWait_ = nullptr;
+            renderReader_.close();
+            renderChannelDpi_ = 0;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Tsf::ensureRenderChannel(uint32_t targetDpi) {
+    if (renderReader_.valid() && renderChannelDpi_ == targetDpi) {
+        return true;
+    }
+    if (!pipe_.connected() || !remoteContextId_) {
+        return false;
+    }
+    win32::ipc::RenderChannelRequest req{
+        targetDpi, win32::ipc::kRenderMaxWidth, win32::ipc::kRenderMaxHeight};
+    win32::ipc::RenderChannelReply reply;
+    if (!pipe_.attachRenderChannel(remoteContextId_, req, reply) ||
+        !reply.available) {
+        return false;
+    }
+    HANDLE section =
+        reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(reply.sectionHandle));
+    HANDLE event =
+        reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(reply.eventHandle));
+    return attachRenderChannelHandles(section, event, targetDpi);
+}
+
+bool Tsf::tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
+                                 RECT logicalAnchor, uint32_t targetDpi) {
+    if (!renderReader_.valid() || !remoteContextId_)
+        return false;
+    if (!renderReader_.readMatching(remoteContextId_, reply.candidateGeneration,
+                                    renderMeta_, renderPixels_,
+                                    reply.revision)) {
+        return false;
+    }
+    if (renderMeta_.dpi != targetDpi)
+        return false;
+    if (renderFallbackPending_ && messageWindow_) {
+        KillTimer(messageWindow_, kRenderFallbackTimerId);
+    }
+    renderFallbackPending_ = false;
+    candidates_.hide();
+    if (!layeredCandidates_.show(renderMeta_, renderPixels_.data(), owner,
+                                 logicalAnchor)) {
+        return false;
+    }
+    if (candidateElement_)
+        candidateElement_->setVisible(layeredCandidates_.visible());
+    return true;
+}
+
+void Tsf::presentCandidatesForAnchor(const PipeClient::KeyReply &reply,
+                                     HWND owner, RECT logicalAnchor) {
+    lastCandidateOwner_ = owner;
+    lastCandidateAnchor_ = logicalAnchor;
+    hasCandidateAnchor_ = true;
+
+    if (reply.activeRenderMode != win32::ipc::CandidateRenderMode::WebView) {
+        if (renderFallbackPending_ && messageWindow_) {
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        }
+        renderFallbackPending_ = false;
+        layeredCandidates_.hide();
+        candidates_.show(reply, owner, logicalAnchor);
+        if (candidateElement_)
+            candidateElement_->setVisible(candidates_.visible());
+        return;
+    }
+
+    const uint32_t targetDpi =
+        LayeredCandidateWindow::monitorDpiForAnchor(owner, logicalAnchor);
+    if (!ensureRenderChannel(targetDpi)) {
+        layeredCandidates_.hide();
+        candidates_.show(reply, owner, logicalAnchor);
+        if (candidateElement_)
+            candidateElement_->setVisible(candidates_.visible());
+        return;
+    }
+
+    if (tryPresentWebViewFrame(reply, owner, logicalAnchor, targetDpi)) {
+        return;
+    }
+
+    if (layeredCandidates_.visible()) {
+        layeredCandidates_.updateAnchor(owner, logicalAnchor);
+    } else if (candidates_.visible()) {
+        candidates_.show(reply, owner, logicalAnchor);
+    }
+    if (messageWindow_ && !renderFallbackPending_) {
+        if (SetTimer(messageWindow_, kRenderFallbackTimerId, 40, nullptr)) {
+            renderFallbackPending_ = true;
+        } else {
+            layeredCandidates_.hide();
+            candidates_.show(reply, owner, logicalAnchor);
+        }
+    } else if (!messageWindow_) {
+        layeredCandidates_.hide();
+        candidates_.show(reply, owner, logicalAnchor);
+    }
+    if (candidateElement_)
+        candidateElement_->setVisible(anyCandidateWindowVisible());
+}
+
+void Tsf::onRenderFrameReady() {
+    if (!foreground_ || displayedCandidates_.candidates.empty() ||
+        !showOwnCandidates_ || !hasCandidateAnchor_ ||
+        displayedCandidates_.activeRenderMode !=
+            win32::ipc::CandidateRenderMode::WebView) {
+        return;
+    }
+    const uint32_t targetDpi = LayeredCandidateWindow::monitorDpiForAnchor(
+        lastCandidateOwner_, lastCandidateAnchor_);
+    tryPresentWebViewFrame(displayedCandidates_, lastCandidateOwner_,
+                           lastCandidateAnchor_, targetDpi);
+}
+
+void Tsf::onRenderFallbackTimeout() {
+    if (messageWindow_)
+        KillTimer(messageWindow_, kRenderFallbackTimerId);
+    renderFallbackPending_ = false;
+    if (!foreground_ || displayedCandidates_.candidates.empty() ||
+        !showOwnCandidates_ || !hasCandidateAnchor_) {
+        return;
+    }
+    if (displayedCandidates_.activeRenderMode ==
+        win32::ipc::CandidateRenderMode::WebView) {
+        const uint32_t targetDpi = LayeredCandidateWindow::monitorDpiForAnchor(
+            lastCandidateOwner_, lastCandidateAnchor_);
+        if (tryPresentWebViewFrame(displayedCandidates_, lastCandidateOwner_,
+                                   lastCandidateAnchor_, targetDpi)) {
+            return;
+        }
+    }
+    layeredCandidates_.hide();
+    candidates_.show(displayedCandidates_, lastCandidateOwner_,
+                     lastCandidateAnchor_);
+    if (candidateElement_)
+        candidateElement_->setVisible(candidates_.visible());
 }
 
 bool Tsf::publishCandidates(ITfContext *context,
@@ -419,7 +609,12 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
     displayedCandidates_ = reply;
     displayedCandidates_.commit.clear();
     if (!publishCandidates(context, reply)) {
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
+        hasCandidateAnchor_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         return;
     }
     if (candidateElement_)
@@ -446,11 +641,17 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
                  {"minimized", window && IsIconic(window) ? "true" : "false"},
                  {"owner_matches",
                   ownerProcess == GetCurrentProcessId() ? "true" : "false"}});
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
+        hasCandidateAnchor_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         return;
     }
     if (view != candidateView_ || window != candidateOwner_) {
         candidates_.hide();
+        layeredCandidates_.hide();
         candidateView_ = view;
         candidateOwner_ = window;
     }
@@ -473,7 +674,12 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
         win32::diagnostic::tsfLogger().event(win32::diagnostic::Level::Debug,
                                              "candidate_hidden",
                                              {{"reason", "no_range"}});
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
+        hasCandidateAnchor_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         return;
     }
     RECT anchor{};
@@ -481,7 +687,12 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
     ScopedDpiAwareness scope(window ? GetWindowDpiAwarenessContext(window)
                                     : GetThreadDpiAwarenessContext());
     if (!scope.valid()) {
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
+        hasCandidateAnchor_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         return;
     }
     auto result = view->GetTextExt(cookie, range, &anchor, &clipped);
@@ -519,12 +730,18 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
         }
         candidateLayoutPending_ = true;
         if (GetTickCount64() < candidateLayoutDeadline_) {
-            candidates_.update(reply);
+            if (reply.activeRenderMode !=
+                    win32::ipc::CandidateRenderMode::WebView ||
+                !layeredCandidates_.visible()) {
+                layeredCandidates_.hide();
+                candidates_.update(reply);
+            }
         } else {
             candidates_.hide();
+            layeredCandidates_.hide();
         }
         if (candidateElement_)
-            candidateElement_->setVisible(candidates_.visible());
+            candidateElement_->setVisible(anyCandidateWindowVisible());
         return;
     }
     // Some game hosts provide only an insertion point, even for the caret.
@@ -581,14 +798,17 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
             {{"reason", FAILED(result) ? "extent_failed"
                         : clipped      ? "clipped"
                                        : "empty_rectangle"}});
+        if (renderFallbackPending_ && messageWindow_)
+            KillTimer(messageWindow_, kRenderFallbackTimerId);
+        renderFallbackPending_ = false;
+        hasCandidateAnchor_ = false;
         candidates_.hide();
+        layeredCandidates_.hide();
         return;
     }
     candidateLayoutPending_ = false;
     candidateLayoutDeadline_ = 0;
-    candidates_.show(reply, window, anchor);
-    if (candidateElement_)
-        candidateElement_->setVisible(candidates_.visible());
+    presentCandidatesForAnchor(reply, window, anchor);
 }
 
 bool Tsf::requestNextEdit(bool synchronous) {

@@ -1149,6 +1149,101 @@ msgctxt "input-method"
 msgid "Wubi Pinyin"
 msgstr "五笔拼音"
 
+#: win32/settings/SettingsWindow.cpp:108
+msgctxt "settings"
+msgid "Active"
+msgstr "当前使用"
+
+#: win32/settings/SettingsWindow.cpp:110
+msgctxt "settings"
+msgid "Invalid"
+msgstr "无效"
+
+#: win32/settings/SettingsWindow.cpp:112
+msgctxt "settings"
+msgid "Available"
+msgstr "可用"
+
+#: win32/settings/SettingsWindow.cpp:291
+msgctxt "settings"
+msgid "Skins"
+msgstr "皮肤"
+
+#: win32/settings/SettingsWindow.cpp:292
+msgctxt "settings"
+msgid "Use WebView skin rendering"
+msgstr "使用 WebView 皮肤渲染"
+
+#: win32/settings/SettingsWindow.cpp:294
+msgctxt "settings"
+msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
+msgstr "使用 WebView2 与自定义皮肤渲染候选框（不可用时自动回退为 DirectWrite 原生渲染）。"
+
+#: win32/settings/SettingsWindow.cpp:297
+msgctxt "settings"
+msgid "Open Skin Folder"
+msgstr "打开皮肤目录"
+
+#: win32/settings/SettingsWindow.cpp:298
+msgctxt "settings"
+msgid "Refresh"
+msgstr "刷新"
+
+#: win32/settings/SettingsWindow.cpp:2695
+msgctxt "settings"
+msgid "Current render mode: DirectWrite"
+msgstr "当前渲染模式：DirectWrite 原生渲染"
+
+#: win32/settings/SettingsWindow.cpp:2719
+msgctxt "settings"
+msgid "Current skin: {0}"
+msgstr "当前加载的皮肤：{0}"
+
+#: win32/settings/SettingsWindow.cpp:2731
+msgctxt "settings"
+msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
+msgstr "未检测到 WebView2 运行时，当前已自动回退为 DirectWrite 渲染。"
+
+#: win32/settings/SettingsWindow.cpp:2735
+msgctxt "settings"
+msgid "Renderer status: {0}"
+msgstr "渲染器状态：{0}"
+
+#: win32/settings/SettingsWindow.cpp:2739
+msgctxt "settings"
+msgid "WebView2 renderer is running."
+msgstr "WebView2 渲染进程运行中。"
+
+#: win32/settings/SettingsWindow.cpp:2744
+msgctxt "settings"
+msgid "WebView2 Runtime ready (starts automatically when needed)."
+msgstr "WebView2 运行时就绪（按需自动启动）。"
+
+#: win32/settings/SettingsWindow.cpp:2780
+msgctxt "settings"
+msgid "Built-in"
+msgstr "内置"
+
+#: win32/settings/SettingsWindow.cpp:2781
+msgctxt "settings"
+msgid "User"
+msgstr "用户"
+
+#: win32/settings/SettingsWindow.cpp:2783
+msgctxt "settings"
+msgid "Light/Dark"
+msgstr "深浅色自适应"
+
+#: win32/settings/SettingsWindow.cpp:2849
+msgctxt "settings"
+msgid "No skins"
+msgstr "暂无可用皮肤"
+
+#: win32/settings/SettingsWindow.cpp:2886
+msgctxt "settings"
+msgid "Cannot open the skin folder."
+msgstr "无法打开皮肤目录。"
+
 #~ msgctxt "settings"
 #~ msgid "User Data Folder"
 #~ msgstr "用户数据文件夹"

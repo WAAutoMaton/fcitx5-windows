@@ -15,8 +15,15 @@ try {
     $options = @{ Prefix = $prefix; TsfBuild = $TsfBuild; TsfX86Build = $TsfX86Build }
     & "$PSScriptRoot/deploy-tsf.ps1" @options | Out-Null
     foreach ($pair in @(@("$TsfBuild/dll/fcitx5-x86_64.dll", "$prefix/tsf/fcitx5-x86_64.dll"),
+            @("$TsfBuild/render/Fcitx5Renderer.exe", "$prefix/render/Fcitx5Renderer.exe"),
             @("$TsfX86Build/dll/fcitx5-x86.dll", "$prefix/tsf/x86/fcitx5-x86.dll"))) {
         if ((Get-FileHash $pair[0]).Hash -ne (Get-FileHash $pair[1]).Hash) { throw 'Deployment digest mismatch.' }
+    }
+    foreach ($skin in @('macos-default.conf', 'win11-fluent.conf', 'black-gold.conf')) {
+        if ((Get-FileHash "$root/win32/skins/$skin").Hash -ne
+            (Get-FileHash "$prefix/share/fcitx5/skins/$skin").Hash) {
+            throw "Deployed skin digest mismatch: $skin"
+        }
     }
     [IO.File]::WriteAllText("$prefix/tsf/fcitx5-x86_64.dll", 'Old x64 fixture')
     $locked = [IO.File]::Open("$prefix/tsf/x86/fcitx5-x86.dll", [IO.FileMode]::Open,
