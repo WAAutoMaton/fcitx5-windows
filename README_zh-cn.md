@@ -13,9 +13,10 @@
   - base 码表：五笔字型、五笔拼音、仓颉、电报码、二笔、冰蟾、晚风和自然码（已安装对应引擎与码表数据时可用）。
   - full 扩展：Hangul（韩语）、Mozc（日语）、Rime、SKK（日语）、温州话、注音及 25 张额外码表（含五笔 98、郑码、嘸蝦米、仓颉五代、粤拼码表等）。
   - 多语言键盘候选：按当前 Windows 键盘布局透传按键。
-- **候选窗**：
-  - 不抢焦点的 DirectWrite/Direct2D 候选浮窗，支持彩色字体渲染、软件 DC 回退与 Per-Monitor V2 DPI 定位。
-  - 可在**全局设置 → 常规**中切换候选框布局：竖排（默认）或自动换行的横排。
+- **候选窗与皮肤**：
+  - 默认提供不抢焦点的 DirectWrite/Direct2D 候选浮窗，支持彩色字体渲染、软件 DC 回退与 Per-Monitor V2 DPI 定位。
+  - 可选启用服务端 **WebView 皮肤模式**，由单实例 `Fcitx5Renderer.exe`（Microsoft Edge WebView2）离屏渲染，兼容 `fcitx5-macos`（`fcitx5-theme-collection`）与 `fcitx5-js` 皮肤及自定义 CSS；缺少 WebView2 Runtime 或渲染异常时自动回退至 DirectWrite。
+  - 可在**全局设置 → 常规**中切换候选框布局：竖排（默认）或横排。
   - 支持数字键/空格选词，以及面向现代应用宿主渲染的 TSF 候选 UIElement/Behavior。
 - **输入法指示器与状态菜单**：
   - 显示当前输入法图标或简短标签（英文键盘显示 `A`），悬停提示显示输入法名称。
@@ -35,8 +36,8 @@
 
 [Nightly 发布](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)提供四种 x64 安装包及其 SHA256 校验文件，适用于 Windows 10 1809（build 17763）及以上版本。两种版本均包含 Core、x64/x86 TSF DLL 和 Settings：
 
-- `base`：内置 `fcitx5-chinese-addons`。
-- `full`：内置 `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese` 和 `fcitx5-zhuyin`。
+- `base`：内置 `fcitx5-chinese-addons` 与 3 套基础双态 WebView 皮肤（`macos-default`、`win11-fluent`、`black-gold`）。
+- `full`：内置 `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese` 和 `fcitx5-zhuyin`，并额外附带来自 `fcitx5-theme-collection` 的 10 套双态 WebView 皮肤。
 
 每种版本均提供两种运行库组合：
 
@@ -61,10 +62,11 @@
 
 脚本会初始化固定版本子模块、应用 Windows 补丁，构建 AMD64 Release 版 Core/Settings、x64/x86 TSF DLL 及安装/升级 helper，运行默认 TSF CTest 测试集，并使用经过 SHA256 校验的预编译词典/模型数据部署到 `dist/pinyin`。后续运行会自动复用构建缓存。
 
-使用同一次构建的 SDK 补齐 `full` 版全部插件：
+使用同一次构建的 SDK 补齐 `full` 版全部插件与额外 WebView 皮肤：
 
 ```powershell
 ./scripts/build-plugins.ps1 -CorePrefix ./build/all/prefix -Prefix ./dist/pinyin
+./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
 ```
 
 额外插件构建需要 Git LFS、匹配的 `clang64` librime/方案数据包，以及注音依赖的 GLib/Berkeley DB，详见[插件构建说明](docs/build.md#independent-input-method-plugins)。
@@ -131,11 +133,12 @@
 - **用户数据文件夹**：打开 `%APPDATA%/Fcitx5`（含配置与拼音学习数据）。
 - **关于**：显示架构、CI 编号、commit 及项目/许可证链接。
 
-**全局设置**包含四个分页：
+**全局设置**包含五个分页：
 
 - **常规**：选择 UI 语言（应用后重启服务更新 Core 与 Settings；原生菜单和关于窗口在后台刷新）以及候选框布局（**竖排**或**横排**）。
 - **开发者选项**：即时切换详细日志并打开 `%LOCALAPPDATA%/Fcitx5/logs`。Core 默认持久化引擎日志（默认 `Info`，开启详细日志后为 `Debug`），详细模式同时为 Core、TSF 和 Settings 写入结构化 JSON Lines 日志。日志按 8 MiB 和 UTC 日期自动轮转，保留 7 天并执行 512 MiB 目录配额。详见[开发诊断](docs/windows-developer-logging-design.md)。
 - **插件**：只读查看已发现 addon，并可打开个人插件目录。
+- **皮肤**：切换原生 **DirectWrite** 与 **WebView** 皮肤渲染模式、查看 WebView2 Runtime 与渲染器状态、选择内置或用户皮肤，并可一键打开用户皮肤目录（`%APPDATA%/Fcitx5/skins`）。用户皮肤支持单文件 `.conf`/`.json`/`.css`、皮肤目录及 `.zip` 皮肤包（兼容 `fcitx5-macos` 与 `fcitx5-js`），同名 ID 优先覆盖内置皮肤，渲染器自动拦截所有外网请求。详见[WebView 皮肤设计](docs/windows-webview-skin-design.md)。
 - **快捷键**：配置输入法轮换与第 1～5 项直切快捷键。
 
 ### 词库与特殊环境
@@ -157,6 +160,7 @@
 - [Windows 设置设计](docs/windows-settings-design.md)
 - [输入法状态菜单与 Rime 方案](docs/windows-status-menu-design.md)
 - [候选窗渲染](docs/windows-candidate-rendering.md)
+- [WebView 候选窗渲染与皮肤](docs/windows-webview-skin-design.md)
 - [UI 语言与国际化](docs/windows-ui-localization-design.md)
 - [Sandboxie 宿主共享与配置](docs/windows-sandboxie-design.md)
 - [现代应用传输与 TSF UIElement](docs/windows-modern-apps-design.md)
@@ -166,3 +170,5 @@
 
 - [fcitx5](https://github.com/fcitx/fcitx5)：LGPL-2.1-or-later
 - [weasel](https://github.com/rime/weasel)：GPL-3.0-only
+- [fcitx5-webview](https://github.com/fcitx-contrib/fcitx5-webview)：GPL-3.0-or-later
+- [fcitx5-theme-collection](https://github.com/fcitx-contrib/fcitx5-theme-collection)：CC-BY-4.0

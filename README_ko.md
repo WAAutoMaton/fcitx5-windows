@@ -13,9 +13,10 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
   - base 테이블 입력기: 오필(Wubi), 오필 병음(Wubi Pinyin), 창힐(Cangjie), 전보마(Dianbaoma), 이필(Erbi), 빙찬(Bingchan), 완펑(Wanfeng), 자연마(Ziranma) (해당 엔진과 테이블 데이터가 설치된 경우 사용 가능).
   - full 에디션 추가 기능: Hangul(한국어), Mozc(일본어), Rime, SKK(일본어), 원저우어, 주음 및 25종의 추가 테이블(오필 98, 정마, 보샤미, 창힐 5세대, 광둥어 병음 테이블 등).
   - 현재 활성화된 Windows 키보드 레이아웃을 그대로 통과시키는 다국어 키보드 항목.
-- **후보 창**:
-  - 포커스를 빼앗지 않는 DirectWrite/Direct2D 후보 팝업(컬러 글꼴 렌더링, 소프트웨어 DC 폴백, Per-Monitor V2 DPI 배치 지원).
-  - **전역 설정 → 일반**에서 후보 레이아웃을 **세로**(기본값) 또는 자동 줄바꿈 **가로**로 전환 가능.
+- **후보 창 및 스킨**:
+  - 포커스를 빼앗지 않는 DirectWrite/Direct2D 후보 팝업(기본값; 컬러 글꼴 렌더링, 소프트웨어 DC 폴백, Per-Monitor V2 DPI 배치 지원).
+  - 단일 인스턴스 `Fcitx5Renderer.exe`(Microsoft Edge WebView2)로 렌더링하는 선택형 서버 측 **WebView 스킨 모드**를 지원하며, `fcitx5-macos`(`fcitx5-theme-collection`) 및 `fcitx5-js` 스킨과 사용자 지정 CSS를 사용할 수 있습니다. WebView2 Runtime을 사용할 수 없을 때는 자동으로 DirectWrite로 폴백합니다.
+  - **전역 설정 → 일반**에서 후보 레이아웃을 **세로**(기본값) 또는 **가로**로 전환 가능.
   - 숫자 키 또는 스페이스바로 후보 선택, 모던 앱 호스트 렌더링을 위한 TSF 후보 UIElement/Behavior 지원.
 - **입력 표시기 및 상태 메뉴**:
   - 현재 입력기의 아이콘 또는 간략 레이블(영어 키보드는 `A`)과 도구 설명 이름 표시.
@@ -35,8 +36,8 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
 
 [Nightly 릴리스](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)에서는 Windows 10 버전 1809(build 17763) 이상용 4종의 x64 설치 프로그램과 SHA256 체크섬을 제공합니다. 모든 에디션에 Core, x64/x86 TSF DLL 및 설정 프로그램이 포함됩니다.
 
-- `base`: `fcitx5-chinese-addons` 포함.
-- `full`: `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`, `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese`, `fcitx5-zhuyin` 포함.
+- `base`: `fcitx5-chinese-addons` 및 내장 라이트/다크 지원 WebView 스킨 3종(`macos-default`, `win11-fluent`, `black-gold`) 포함.
+- `full`: `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`, `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese`, `fcitx5-zhuyin`과 함께 `fcitx5-theme-collection`의 라이트/다크 지원 WebView 스킨 10종 추가 포함.
 
 각 에디션은 런타임 포함 여부에 따라 두 가지 설치 파일로 제공됩니다.
 
@@ -61,10 +62,11 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
 
 이 스크립트는 고정 버전 서브모듈을 초기화하고 Windows 패치를 적용한 뒤 AMD64 Release Core/Settings, x64/x86 TSF DLL 및 설치/업그레이드 도우미를 빌드하고 기본 TSF CTest 스위트를 실행한 다음, SHA256이 검증된 사전 빌드 사전/모델 데이터와 함께 `dist/pinyin`에 배포합니다. 이후 실행 시 빌드 캐시를 재사용합니다.
 
-동일 빌드의 SDK를 사용하여 `full` 에디션의 추가 플러그인을 모두 추가하려면 다음을 실행합니다:
+동일 빌드의 SDK를 사용하여 `full` 에디션의 추가 플러그인과 WebView 스킨을 모두 추가하려면 다음을 실행합니다:
 
 ```powershell
 ./scripts/build-plugins.ps1 -CorePrefix ./build/all/prefix -Prefix ./dist/pinyin
+./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
 ```
 
 추가 플러그인 빌드에는 Git LFS, Rime용 `clang64` librime/스키마 패키지, 주음용 GLib/Berkeley DB 및 SKK용 GLib/`libgee`/`json-glib`가 필요합니다. 자세한 내용은 [독립 플러그인 빌드](docs/build.md#independent-input-method-plugins)를 참조하세요.
@@ -136,6 +138,7 @@ DLL 언로드를 위해 열려 있는 앱을 다시 시작하세요. 미리 보�
 - **일반**: UI 언어 선택(적용 후 Core와 설정 프로그램에 반영하려면 서비스 재시작 필요; 기본 메뉴와 정보 창은 백그라운드에서 갱신) 및 후보 창 레이아웃(**세로** 또는 **가로**).
 - **개발자 옵션**: 상세 로그를 즉시 전환하고 `%LOCALAPPDATA%/Fcitx5/logs`를 엽니다. Core는 엔진 로그를 상시 저장하며(기본값 `Info`, 상세 로그 시 `Debug`), 상세 모드에서는 Core·TSF·설정 프로그램의 구조화된 JSON Lines 로그를 추가로 기록합니다. 로그는 8 MiB 및 UTC 날짜 변경 시 순환되며 7일 보관, 디렉터리 총 512 MiB 한도로 관리됩니다. 자세한 내용은 [개발자 로그 설계](docs/windows-developer-logging-design.md)를 참조하세요.
 - **플러그인**: 검색된 애드온 상태를 확인하고 개인 플러그인 폴더를 엽니다.
+- **스킨**: 네이티브 **DirectWrite**와 **WebView** 렌더링 모드 전환, WebView2 Runtime 및 렌더러 상태 확인, 내장/사용자 스킨 선택, 사용자 스킨 디렉터리(`%APPDATA%/Fcitx5/skins`) 열기를 지원합니다. 단일 `.conf`/`.json`/`.css` 파일, 스킨 디렉터리, `.zip` 스킨 패키지(`fcitx5-macos` 및 `fcitx5-js` 호환)를 사용할 수 있으며, 동일한 ID의 사용자 스킨이 내장 스킨보다 우선 적용되고 외부 네트워크 요청은 차단됩니다. 자세한 내용은 [WebView 스킨 설계](docs/windows-webview-skin-design.md)를 참조하세요.
 - **단축키**: 입력기 순환 및 1~5번 항목 직접 전환 단축키를 설정합니다.
 
 ### 사전 및 특수 실행 환경
@@ -157,6 +160,7 @@ DLL 언로드를 위해 열려 있는 앱을 다시 시작하세요. 미리 보�
 - [Windows 설정 앱 설계](docs/windows-settings-design.md)
 - [입력기 상태 메뉴 및 Rime 스키마](docs/windows-status-menu-design.md)
 - [후보 창 렌더링](docs/windows-candidate-rendering.md)
+- [WebView 후보 창 렌더링 및 스킨](docs/windows-webview-skin-design.md)
 - [UI 언어 및 현지화](docs/windows-ui-localization-design.md)
 - [Sandboxie 호스트 공유 및 구성](docs/windows-sandboxie-design.md)
 - [모던 앱 전송 및 TSF UIElement](docs/windows-modern-apps-design.md)
@@ -166,3 +170,5 @@ DLL 언로드를 위해 열려 있는 앱을 다시 시작하세요. 미리 보�
 
 - [fcitx5](https://github.com/fcitx/fcitx5): LGPL-2.1-or-later
 - [weasel](https://github.com/rime/weasel): GPL-3.0-only
+- [fcitx5-webview](https://github.com/fcitx-contrib/fcitx5-webview): GPL-3.0-or-later
+- [fcitx5-theme-collection](https://github.com/fcitx-contrib/fcitx5-theme-collection): CC-BY-4.0

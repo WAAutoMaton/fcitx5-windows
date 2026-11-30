@@ -24,11 +24,16 @@ installers are published by the CI and Nightly release workflow.
     Zhengma, Boshiamy, Cangjie5 and Jyutping Table).
   - Multilingual keyboard entries that pass keys through using the active
     Windows keyboard layout.
-- **Candidate window**:
-  - Nonactivating DirectWrite/Direct2D candidate popup with color-font
+- **Candidate window & skins**:
+  - Nonactivating DirectWrite/Direct2D candidate popup (default) with color-font
     rendering, software DC fallback and Per-Monitor V2 DPI positioning.
-  - Configurable vertical (default) or wrapping horizontal candidate layout in
-    **Global Settings > General**.
+  - Optional server-side **WebView skin mode** rendered by a single-instance
+    `Fcitx5Renderer.exe` process (Microsoft Edge WebView2), compatible with
+    `fcitx5-macos` (`fcitx5-theme-collection`) and `fcitx5-js` skins plus custom
+    CSS, automatically falling back to DirectWrite if WebView2 Runtime is
+    unavailable.
+  - Configurable vertical (default) or horizontal candidate layout in **Global
+    Settings > General**.
   - Keyboard selection with number keys or Space, plus TSF candidate
     UIElement/Behavior for host-rendered UIs.
 - **Input indicator & status menus**:
@@ -66,10 +71,12 @@ publishes four x64 installers and their SHA256 checksums for Windows 10 version
 1809 (build 17763) or later. Both editions include Core, x64/x86 TSF DLLs and
 Settings:
 
-- `base`: bundles `fcitx5-chinese-addons`.
+- `base`: bundles `fcitx5-chinese-addons` and 3 built-in light/dark WebView
+  skins (`macos-default`, `win11-fluent` and `black-gold`).
 - `full`: bundles `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`,
   `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese` and
-  `fcitx5-zhuyin`.
+  `fcitx5-zhuyin`, plus 10 additional light/dark WebView skins from
+  `fcitx5-theme-collection`.
 
 Each edition comes in two runtime variants:
 
@@ -114,10 +121,11 @@ Release Core/Settings, x64/x86 TSF DLLs and setup/upgrade helpers, runs the
 default TSF CTest suites, and deploys to `dist/pinyin` using checksum-verified
 prebuilt dictionary/model data. Subsequent runs reuse the build cache.
 
-To add all `full`-edition plugins using the same SDK:
+To add all `full`-edition plugins and extra WebView skins using the same SDK:
 
 ```powershell
 ./scripts/build-plugins.ps1 -CorePrefix ./build/all/prefix -Prefix ./dist/pinyin
+./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
 ```
 
 Additional plugin builds require Git LFS, matching `clang64` librime/schema
@@ -237,6 +245,13 @@ Under **Global Settings**:
   7-day retention and a 512 MiB directory budget. See
   [developer diagnostics](docs/windows-developer-logging-design.md).
 - **Plugins**: view discovered addons and open the personal plugin directory.
+- **Skins**: switch between native **DirectWrite** and **WebView** rendering
+  modes, check WebView2 Runtime/renderer status, choose built-in or user skins,
+  and open the user skin directory (`%APPDATA%/Fcitx5/skins`). Supported user
+  skin formats include single `.conf`/`.json`/`.css` files, skin directories,
+  and `.zip` skin archives (`fcitx5-macos` and `fcitx5-js` compatible); user
+  skins override built-in skins with the same ID, and external network requests
+  are blocked. See [WebView skins](docs/windows-webview-skin-design.md).
 - **Shortcuts**: configure input-method cycling and direct selection (entries
   1–5).
 
@@ -268,6 +283,7 @@ Under **Global Settings**:
 - [Windows settings design](docs/windows-settings-design.md)
 - [Input-method status menus and Rime schemas](docs/windows-status-menu-design.md)
 - [Candidate rendering](docs/windows-candidate-rendering.md)
+- [WebView candidate rendering and skins](docs/windows-webview-skin-design.md)
 - [UI language and localization](docs/windows-ui-localization-design.md)
 - [Sandboxie host sharing and configuration](docs/windows-sandboxie-design.md)
 - [Modern app transport and TSF UIElement](docs/windows-modern-apps-design.md)
@@ -277,3 +293,5 @@ Under **Global Settings**:
 
 - [fcitx5](https://github.com/fcitx/fcitx5): LGPL-2.1-or-later
 - [weasel](https://github.com/rime/weasel): GPL-3.0-only
+- [fcitx5-webview](https://github.com/fcitx-contrib/fcitx5-webview): GPL-3.0-or-later
+- [fcitx5-theme-collection](https://github.com/fcitx-contrib/fcitx5-theme-collection): CC-BY-4.0

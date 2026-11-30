@@ -13,9 +13,10 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
   - base テーブル入力: 五筆字型、五筆ピンイン、倉頡、電報碼、二筆、氷蟾、晩風、自然碼（対応するエンジンおよびテーブルデータが導入されている場合に利用可能）。
   - full 版追加機能: Hangul（韓国語）、Mozc（日本語）、Rime、SKK（日本語）、温州語、注音および 25 種類の追加テーブル（五筆 98、鄭碼、嘸蝦米、倉頡五代、広東語ピンインテーブルなど）。
   - 現在の Windows キーボードレイアウトを使ってキーをそのまま透過する多言語キーボード項目。
-- **候補ウィンドウ**:
-  - フォーカスを奪わない DirectWrite / Direct2D 候補ポップアップ（カラーフォント描画、ソフトウェア DC フォールバック、Per-Monitor V2 DPI 配置に対応）。
-  - **グローバル設定 → 全般**から候補レイアウトを**縦並び**（既定）または自動折り返しの**横並び**に切り替え可能。
+- **候補ウィンドウとスキン**:
+  - フォーカスを奪わない DirectWrite / Direct2D 候補ポップアップ（既定、カラーフォント描画、ソフトウェア DC フォールバック、Per-Monitor V2 DPI 配置に対応）。
+  - 単一インスタンスの `Fcitx5Renderer.exe`（Microsoft Edge WebView2）による任意のサーバーサイド **WebView スキンモード**に対応。`fcitx5-macos`（`fcitx5-theme-collection`）や `fcitx5-js` のスキンおよびカスタム CSS を利用でき、WebView2 Runtime が利用できない場合は自動的に DirectWrite へフォールバックします。
+  - **グローバル設定 → 全般**から候補レイアウトを**縦並び**（既定）または**横並び**に切り替え可能。
   - 数字キーやスペースキーでの候補選択、およびモダンアプリのホスト描画向け TSF 候補 UIElement / Behavior に対応。
 - **入力インジケーターとステータスメニュー**:
   - 現在の入力メソッドのアイコンまたは短いラベル（英語キーボードは `A`）とツールチップ名を表示。
@@ -35,8 +36,8 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
 
 [Nightly リリース](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)では Windows 10 バージョン 1809（build 17763）以降向けの 4 種類の x64 インストーラーと SHA256 チェックサムを公開しています。いずれのエディションにも Core、x64 / x86 TSF DLL、および Settings が含まれます。
 
-- `base`: `fcitx5-chinese-addons` を同梱。
-- `full`: `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin` を同梱。
+- `base`: `fcitx5-chinese-addons` および 3 種類の組み込みライト/ダーク対応 WebView スキン（`macos-default`、`win11-fluent`、`black-gold`）を同梱。
+- `full`: `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin` に加え、`fcitx5-theme-collection` のライト/ダーク対応 WebView スキン 10 種類を同梱。
 
 各エディションにはランタイム同梱の有無による 2 種類のインストーラーがあります。
 
@@ -61,10 +62,11 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
 
 固定バージョンのサブモジュール初期化、Windows 向けパッチ適用、AMD64 Release の Core / Settings・x64 / x86 TSF DLL・セットアップ / アップグレードヘルパーのビルド、既定の TSF CTest 実行を行い、SHA256 検証済みのビルド済み辞書・モデルデータとともに `dist/pinyin` へ配置します。再実行時はビルドキャッシュが再利用されます。
 
-同じビルドの SDK を使って `full` 版の追加プラグインをすべて追加します:
+同じビルドの SDK を使って `full` 版の追加プラグインと WebView スキンをすべて追加します:
 
 ```powershell
 ./scripts/build-plugins.ps1 -CorePrefix ./build/all/prefix -Prefix ./dist/pinyin
+./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
 ```
 
 追加プラグインのビルドには Git LFS、Rime 用の `clang64` librime / スキームパッケージ、注音用の GLib / Berkeley DB、および SKK 用の GLib / `libgee` / `json-glib` が必要です。詳細は[独立プラグインのビルド](docs/build.md#independent-input-method-plugins)を参照してください。
@@ -136,6 +138,7 @@ DLL をアンロードするため、開いているアプリケーションを�
 - **全般**: UI 言語の選択（適用後、Core と Settings への反映にはサービスの再起動が必要。ネイティブメニューとバージョン情報はバックグラウンドで更新）および候補レイアウト（**縦並び** / **横並び**）。
 - **開発者オプション**: 詳細ログを即時切り替え、`%LOCALAPPDATA%/Fcitx5/logs` を開きます。Core はエンジンログを常時保存し（既定 `Info`、詳細ログ有効時は `Debug`）、詳細ログ有効時には Core・TSF・Settings の構造化 JSON Lines ログを追加記録します。ログは 8 MiB および UTC 日付変更時にローテーションされ、7 日間保持・ディレクトリ合計 512 MiB 上限で管理されます。詳細は[開発者ログ設計](docs/windows-developer-logging-design.md)を参照してください。
 - **プラグイン**: 検出されたアドオンの状態確認と個人用プラグインフォルダーの起動。
+- **スキン**: ネイティブ **DirectWrite** と **WebView** 描画モードの切り替え、WebView2 Runtime / レンダラー状態の確認、組み込み・ユーザースキンの選択、およびユーザースキンフォルダー（`%APPDATA%/Fcitx5/skins`）の起動に対応。単一の `.conf` / `.json` / `.css` ファイル、スキンフォルダー、`.zip` スキンアーカイブ（`fcitx5-macos` / `fcitx5-js` 互換）を利用でき、同一 ID のユーザースキンは組み込みスキンを上書きします。外部ネットワーク通信はブロックされます。詳細は[WebView スキン設計](docs/windows-webview-skin-design.md)を参照してください。
 - **ショートカット**: 入力メソッドの巡回切り替えおよび 1〜5 番目への直接切り替え設定。
 
 ### 辞書と特殊な実行環境
@@ -157,6 +160,7 @@ DLL をアンロードするため、開いているアプリケーションを�
 - [Windows 設定アプリ設計](docs/windows-settings-design.md)
 - [入力メソッドステータスメニューと Rime スキーム](docs/windows-status-menu-design.md)
 - [候補ウィンドウ描画](docs/windows-candidate-rendering.md)
+- [WebView 候補ウィンドウ描画とスキン](docs/windows-webview-skin-design.md)
 - [UI 言語とローカライズ](docs/windows-ui-localization-design.md)
 - [Sandboxie ホスト共有と設定](docs/windows-sandboxie-design.md)
 - [モダンアプリ転送と TSF UIElement](docs/windows-modern-apps-design.md)
@@ -166,3 +170,5 @@ DLL をアンロードするため、開いているアプリケーションを�
 
 - [fcitx5](https://github.com/fcitx/fcitx5): LGPL-2.1-or-later
 - [weasel](https://github.com/rime/weasel): GPL-3.0-only
+- [fcitx5-webview](https://github.com/fcitx-contrib/fcitx5-webview): GPL-3.0-or-later
+- [fcitx5-theme-collection](https://github.com/fcitx-contrib/fcitx5-theme-collection): CC-BY-4.0

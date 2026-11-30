@@ -122,7 +122,25 @@ void writeBytes(const std::filesystem::path &path,
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--verify-builtin-dir") {
+        const std::string_view raw(argv[2]);
+        const std::filesystem::path dir(std::u8string_view(
+            reinterpret_cast<const char8_t *>(raw.data()), raw.size()));
+        const auto skins = skin::discoverSkins(dir, {}, ipc::kDefaultSkinId);
+        assert(!skins.empty());
+        for (const auto &info : skins) {
+            assert(info.status == ipc::SkinStatus::Valid ||
+                   info.status == ipc::SkinStatus::Active);
+            assert(info.supportsLightDark);
+            bool usedFallback = false;
+            const auto loaded = skin::loadSkin(dir, {}, info.id, &usedFallback);
+            assert(!usedFallback && loaded.info.id == info.id &&
+                   !loaded.styleJson.empty());
+        }
+        return 0;
+    }
+
     assert(skin::sanitizeAssetPath("bg.png") == "bg.png");
     assert(skin::sanitizeAssetPath("./images\\bg.png?r=123") == "images/bg.png");
     assert(skin::sanitizeAssetPath("../secret.txt").empty());
@@ -147,13 +165,18 @@ int main() {
               "[DarkMode]\nOverrideDefault=True\nSameWithLightMode=False\n"
               "PanelColor=#1e1e1e\n[Size]\nOverrideDefault=True\nBorderRadius=12\n");
 
-    // 2. fcitx5-theme-collection style .conf without [Metadata]
+    // 2. fcitx5-theme-collection style .conf without [Metadata] and with # comments
     writeText(userDir / "Matcha.conf",
-              "[LightMode]\nOverrideDefault=True\nHighlightColor=#6b8e23\n"
+              "[LightMode]\n# 覆盖默认值\nOverrideDefault=True\n"
+              "# 高亮颜色\nHighlightColor=#6b8e23\n"
               "PanelColor=#f4f8f0\n"
-              "[DarkMode]\nOverrideDefault=True\nSameWithLightMode=False\n"
+              "[DarkMode]\n# 与浅色模式相同\nOverrideDefault=True\n"
+              "SameWithLightMode=False\n"
               "PanelColor=#1b2418\n"
-              "[Background]\nImageUrl=https://evil.example/leak.png\n");
+              "[Typography]\nLayout=Horizontal\n"
+              "[Background]\nImageUrl=https://evil.example/leak.png\n"
+              "Blur=System\n"
+              "[Caret]\nStyle=Blink\n");
 
     // 3. fcitx5-js JSON + custom CSS directory skin (with external URL scrub)
     writeText(userDir / "js-custom" / "style.json",

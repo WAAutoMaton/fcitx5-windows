@@ -101,10 +101,11 @@ jobs:
           ./scripts/build-and-deploy.ps1 -Prefix ./dist/ci-runtime -BuildRoot ./build/ci-x64 `
             -LLVMRoot $env:FCITX5_CI_LLVM_ROOT -DataMode Prebuilt -ModernApps -SkipTests
 
-      - name: Build full runtime with every plugin
+      - name: Build full runtime with every plugin and full-edition themes
         run: |
           Copy-Item -LiteralPath dist/ci-runtime -Destination dist/ci-runtime-full -Recurse
           ./scripts/build-plugins.ps1 -CorePrefix ./build/ci-x64/prefix -Prefix ./dist/ci-runtime-full -BuildRoot ./build/ci-x64/plugins
+          ./scripts/deploy-themes.ps1 -Prefix ./dist/ci-runtime-full
 
       - name: Verify bundled plugin discovery and commits
         run: |
@@ -270,6 +271,11 @@ jobs:
 
       - name: Test automatic plugin builds
         run: ./scripts/test-build-plugins.ps1
+
+      - name: Test full-edition theme deployment
+        run: |
+          git submodule update --init themes/fcitx5-theme-collection
+          ./scripts/test-deploy-themes.ps1 -SkinLoaderTest ./build/ci-tests/tests/test_skinloader.exe
 
       - name: Test installed TSF registration checks without system changes
         run: ./scripts/test-installer-registration.ps1
@@ -459,10 +465,27 @@ jobs:
             "$hangul/share/locale/ja/LC_MESSAGES/fcitx5-hangul.mo",
             "$hangul/share/locale/zh_CN/LC_MESSAGES/fcitx5-hangul.mo",
             "$hangul/share/locale/zh_TW/LC_MESSAGES/fcitx5-hangul.mo")
+          $fullThemes = @('Ink.conf', 'Matcha.conf', 'Morandi.conf', 'Tiffany.conf', 'Twilight.conf',
+            'blibli.conf', 'naive.conf', 'nordic.conf', 'sky.conf', 'wetype.conf')
+          foreach ($theme in $fullThemes) {
+            $expected += "share/fcitx5/skins/$theme"
+          }
+          $expected += @('licenses/fcitx5-theme-collection/LICENSE.md',
+            'licenses/fcitx5-theme-collection/README.md')
           foreach ($path in $expected) {
             $count = @($manifest.files | Where-Object path -eq $path).Count
             $required = if ('${{ matrix.edition }}' -eq 'full') { 1 } else { 0 }
-            if ($count -ne $required) { throw "Incorrect plugin installer payload: $path" }
+            if ($count -ne $required) { throw "Incorrect full-edition installer payload: $path" }
+          }
+          foreach ($baseSkin in @('macos-default.conf', 'win11-fluent.conf', 'black-gold.conf')) {
+            if (@($manifest.files | Where-Object path -eq "share/fcitx5/skins/$baseSkin").Count -ne 1) {
+              throw "Missing base skin in installer payload: $baseSkin"
+            }
+          }
+          foreach ($excluded in @('BlackGold.conf', 'win11.conf')) {
+            if (@($manifest.files | Where-Object path -eq "share/fcitx5/skins/$excluded").Count -ne 0) {
+              throw "Duplicate upstream theme must not be in installer payload: $excluded"
+            }
           }
 
       - name: Upload installer artifact

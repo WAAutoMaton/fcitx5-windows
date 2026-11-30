@@ -13,8 +13,8 @@
 
 四种安装包均包含 Core、x64/x86 TSF、Settings 及原生安装/升级 helper：
 
-- `base`：内置 `fcitx5-chinese-addons`。
-- `full`：包含 `plugins/` 下全部插件（`fcitx5-chinese-addons`、`fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin`），额外插件部署到 `plugins/<name>` 并纳入安装/升级所有权清单，见 [Windows 插件](windows-plugins.md)。
+- `base`：内置 `fcitx5-chinese-addons` 与 3 套基础内置 WebView 皮肤（`win32/skins/`：`macos-default`、`win11-fluent`、`black-gold`）。
+- `full`：包含 `plugins/` 下全部插件（`fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin`），额外插件部署到 `plugins/<name>`，并通过 `scripts/deploy-themes.ps1` 从 `themes/fcitx5-theme-collection` 额外部署 10 套去重后的双态 WebView 皮肤（`share/fcitx5/skins/`）及 CC BY 4.0 许可/署名文件（`licenses/fcitx5-theme-collection/`），均纳入安装/升级所有权清单，见 [Windows 插件](windows-plugins.md) 与 [WebView 皮肤设计](windows-webview-skin-design.md)。
 - Settings 采用 framework-dependent Windows App SDK 1.8，要求当前用户已安装 x64 Framework/DDLM >= `8000.994.2142.0` 与 VC++ 运行库；不含运行库包在用户阶段仍会执行 `Fcitx5Settings.exe --runtime-check`。
 
 安装器配置为 `SetupArchitecture=x64`、`ArchitecturesAllowed=x64os`、64 位安装模式、`MinVersion=10.0.17763`（Windows 10 1809 x64，与锁定的 Windows App Runtime 1.8.12 MSIX 一致）、`PrivilegesRequired=admin` 与固定 AppId。x64 TSF 由原生 helper 注册，x86 TSF 通过 `SysWOW64/regsvr32.exe` 注册，两者共享 CLSID/profile 并使用独立 registry view（参见 [TSF 64 位平台说明](https://learn.microsoft.com/en-us/windows/win32/tsf/64-bit-platform-considerations)）。

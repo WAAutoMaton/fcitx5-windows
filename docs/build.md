@@ -8,10 +8,12 @@ validation and development registration.
 ## Installer Packages
 
 The CI/Nightly workflow publishes four x64 installers for Windows 10 version
-1809 (build 17763) or later: `base` (`fcitx5-chinese-addons`) and `full` (all
-bundled plugins under `plugins/`: `fcitx5-chinese-addons`, `fcitx5-mozc`,
+1809 (build 17763) or later: `base` (`fcitx5-chinese-addons` and the 3 built-in
+WebView skins in `win32/skins`) and `full` (all bundled plugins under
+`plugins/`: `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`,
 `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese` and
-`fcitx5-zhuyin`), each with or
+`fcitx5-zhuyin`, plus the 10 deduplicated dual-mode skins from
+`themes/fcitx5-theme-collection`), each with or
 without bundled Visual C++ and Windows App Runtime installers. See
 [Install in the README](../README.md#install) and
 [installer implementation](windows-installer-design.md).
@@ -185,6 +187,24 @@ Plugin specifics:
 See [Windows plugins](windows-plugins.md) for layout, ABI rules, SDK details and
 the isolated `addon_probe` tool. `scripts/test-build-plugins.ps1` verifies
 discovery, layout and dependency copying using fixture projects.
+
+### Full-Edition WebView Themes
+
+To deploy the additional dual-mode WebView skins from the pinned
+`themes/fcitx5-theme-collection` submodule into a `full` runtime tree (leaving
+`base` with only the 3 built-in skins from `win32/skins/`):
+
+```powershell
+./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
+```
+
+`deploy-themes.ps1` copies the 10 deduplicated light/dark themes under
+`theme/` into `Prefix/share/fcitx5/skins/` (skipping upstream `BlackGold.conf`
+and `win11.conf`, which are superseded by the local Windows-tuned
+`black-gold.conf` and `win11-fluent.conf`, and omitting single-mode
+`theme-single/`) and installs `LICENSE.md` and `README.md` into
+`Prefix/licenses/fcitx5-theme-collection/`. `scripts/test-deploy-themes.ps1`
+verifies deduplication, digest matching, license staging and `-WhatIf`.
 
 ## Status Menus
 

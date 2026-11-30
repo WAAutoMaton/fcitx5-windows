@@ -167,7 +167,7 @@ sequenceDiagram
 
 | 位置 | 路径 | 说明 |
 | --- | --- | --- |
-| 内置皮肤目录 | `<Core 安装目录>/share/fcitx5/skins/` | 随安装包部署内置默认皮肤（如 `macos-default`，含亮暗双态），只读 |
+| 内置皮肤目录 | `<Core 安装目录>/share/fcitx5/skins/` | 随安装包部署内置皮肤，只读；`base` 含 `win32/skins/` 下的 3 套基础双态皮肤（`macos-default`、`win11-fluent`、`black-gold`），`full` 通过 `scripts/deploy-themes.ps1` 额外随包部署 `themes/fcitx5-theme-collection/theme/` 中去重后的 10 套双态皮肤（跳过与本地重复的 `BlackGold.conf`、`win11.conf`，不打包 `theme-single/`） |
 | 用户皮肤目录 | `%APPDATA%/Fcitx5/skins/` | 用户导入或手动放置皮肤文件夹/`.zip` 包的位置，缺失时自动创建；同名 ID 优先于内置皮肤（保留内置默认回退项） |
 
 ### WinUI 3 设置界面设计（**全局设置 → 皮肤**）

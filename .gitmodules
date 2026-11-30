@@ -31,3 +31,6 @@
 [submodule "plugins/fcitx5-hangul"]
 	path = plugins/fcitx5-hangul
 	url = https://github.com/fcitx/fcitx5-hangul
+[submodule "themes/fcitx5-theme-collection"]
+	path = themes/fcitx5-theme-collection
+	url = https://github.com/fcitx-contrib/fcitx5-theme-collection
