@@ -244,7 +244,7 @@ struct SkinsReply {
 ### 防卡顿兜底策略
 
 1. **常驻预热**：切换至 WebView 模式或 Core 启动时（若已配置为 WebView 模式），`Fcitx5Renderer.exe` 在后台异步完成 WebView2 环境初始化、首帧空白预热与 D3D11/WGC 帧池建立，用户首次打字时无需承受数百毫秒的浏览器冷启动。
-2. **首帧超时无缝回退**：若渲染器正在重启、GPU 设备恢复或第三方皮肤含极端重排开销导致首帧超过 **40 ms** 仍未到达，TSF 当次直接回退调用本地 `DirectWritePresenter` 立即显示候选窗，保证打字节奏绝不中断；待渲染器恢复正常后在下一候选周期切回。
+2. **滑动窗口预算回退与会话内防闪烁**：TSF 在单次候选会话内按最近 $k = 4$ 帧、目标均帧 $n = 45\text{ ms}$（总预算 $k \times n = 180\text{ ms}$）统计 WebView 渲染耗时。单帧偶发抖动不立即回退，避免候选窗刚弹出时先闪现 DirectWrite 再跳变 WebView；当最近 $k$ 帧总耗时或当前在途帧预计总耗时超过 $180\text{ ms}$ 时，立即切至本地 DirectWrite 并在本次候选会话内锁定（忽略迟到帧），待候选窗隐藏消失后自动重置回 WebView 模式。同时，Core 侧跳过未变化视觉内容的重复推送及只读 `GetGlobalSettings` 的皮肤重载，TSF 在上下文激活与切入 WebView 模式时预绑定渲染通道，消除首帧冷绑定丢帧与无效重绘。
 3. **日志与遥测边界**：开启详细日志时，在结构化 JSON Lines 中仅记录阶段耗时（`render_ipc_us`、`dom_layout_us`、`gpu_readback_us`、`ulw_present_us`）、帧尺寸、DPI、代次跳过计数与回退原因码；遵守 [开发日志设计](windows-developer-logging-design.md)，绝不记录候选词文本、预编辑内容、CSS 原文或用户绝对路径。
 
 ### 验证与基准测试计划

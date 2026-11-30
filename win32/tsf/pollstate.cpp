@@ -208,8 +208,15 @@ void Tsf::pollState() {
         !reply.candidates.empty() || anyCandidateWindowVisible()) {
         submitSnapshot(std::move(reply), false);
     } else {
+        const auto previousRenderMode = state_.activeRenderMode;
         acceptInputMethod(reply);
         state_ = std::move(reply);
+        if (state_.activeRenderMode ==
+                win32::ipc::CandidateRenderMode::WebView &&
+            previousRenderMode != win32::ipc::CandidateRenderMode::WebView &&
+            !renderReader_.valid()) {
+            ensureRenderChannel(currentContextDpi());
+        }
     }
 }
 

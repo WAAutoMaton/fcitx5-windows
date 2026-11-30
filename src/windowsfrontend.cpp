@@ -722,25 +722,35 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                               : ipc::SettingsError::Invalid;
         }
         if (reply.error == ipc::SettingsError::None) {
+            const bool renderSettingsChanged =
+                candidateLayout_ != reply.settings.candidateLayout ||
+                candidateRenderMode_ != reply.settings.candidateRenderMode ||
+                activeSkin_ != reply.settings.activeSkin ||
+                detailedLogging_ != reply.settings.detailedLogging;
             shortcuts_ = reply.settings.shortcuts;
             candidateLayout_ = reply.settings.candidateLayout;
             candidateRenderMode_ = reply.settings.candidateRenderMode;
             activeSkin_ = reply.settings.activeSkin;
             detailedLogging_ = reply.settings.detailedLogging;
             applyDiagnosticLogging(detailedLogging_);
-            render_.applySettings(
-                candidateRenderMode_, activeSkin_, detailedLogging_,
-                request.type == MessageType::SetGlobalSettings);
-            if (focusedContext_ && contexts_.contains(focusedContext_) &&
-                owners_.contains(focusedContext_)) {
-                auto latest =
-                    contexts_.at(focusedContext_)->lastPublishedReply();
-                latest.candidateLayout = candidateLayout_;
-                latest.activeRenderMode = render_.activeRenderMode();
-                latest.skinRevision = render_.skinRevision();
-                contexts_.at(focusedContext_)->setLastPublishedReply(latest);
-                render_.publishCandidateUpdate(owners_.at(focusedContext_),
-                                               focusedContext_, latest);
+            if (request.type == MessageType::SetGlobalSettings ||
+                renderSettingsChanged) {
+                render_.applySettings(
+                    candidateRenderMode_, activeSkin_, detailedLogging_,
+                    request.type == MessageType::SetGlobalSettings);
+                if (focusedContext_ && contexts_.contains(focusedContext_) &&
+                    owners_.contains(focusedContext_)) {
+                    auto latest =
+                        contexts_.at(focusedContext_)->lastPublishedReply();
+                    latest.candidateLayout = candidateLayout_;
+                    latest.activeRenderMode = render_.activeRenderMode();
+                    latest.skinRevision = render_.skinRevision();
+                    contexts_.at(focusedContext_)
+                        ->setLastPublishedReply(latest);
+                    render_.publishCandidateUpdate(owners_.at(focusedContext_),
+                                                   focusedContext_, latest,
+                                                   true);
+                }
             }
         }
         if (diagnostic::coreLogger().enabled())
@@ -832,7 +842,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
             latest.skinRevision = render_.skinRevision();
             if (!latest.candidates.empty()) {
                 render_.publishCandidateUpdate(clientId, request.contextId,
-                                               latest);
+                                               latest, true);
             }
         }
         response.type = MessageType::RenderChannelReply;

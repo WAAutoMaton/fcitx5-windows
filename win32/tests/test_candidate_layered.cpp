@@ -85,6 +85,72 @@ std::vector<uint8_t> makePremultipliedFrame(uint32_t w, uint32_t h, uint8_t b,
     return px;
 }
 
+void testRenderFallbackBudget() {
+    fcitx::RenderFallbackBudget budget;
+    static_assert(fcitx::RenderFallbackBudget::kWindowFrames == 4);
+    static_assert(fcitx::RenderFallbackBudget::kTargetFrameMs == 45);
+    static_assert(fcitx::RenderFallbackBudget::kWindowBudgetMs == 180);
+
+    // Single slow frame (95 ms > 45 ms, <= 180 ms) must not trigger fallback.
+    assert(!budget.sessionFallback());
+    assert(budget.beginPending(1000) == 180);
+    assert(!budget.onTimeout(1095));
+    const auto c1 = budget.completeFrame(1095);
+    assert(c1.elapsedMs == 95 && c1.windowSumMs == 95 && c1.windowCount == 1);
+    assert(!c1.exceededBudget && !budget.sessionFallback());
+
+    // Subsequent fast frames keep the 4-frame sum within 180 ms.
+    assert(budget.beginPending(1200) == 85);
+    assert(!budget.completeFrame(1215).exceededBudget); // [95, 15] = 110
+    assert(budget.beginPending(1300) == 70);
+    assert(!budget.completeFrame(1315).exceededBudget); // [95, 15, 15] = 125
+    assert(budget.beginPending(1400) == 55);
+    const auto c4 = budget.completeFrame(1415); // [95, 15, 15, 15] = 140
+    assert(c4.windowSumMs == 140 && c4.windowCount == 4 && !c4.exceededBudget);
+
+    // Sliding window evicts the initial 95 ms spike on the 5th frame.
+    // Prior 3 frames are [15, 15, 15] = 45 ms -> remaining budget = 135 ms.
+    assert(budget.beginPending(1500) == 135);
+    const auto c5 = budget.completeFrame(1515); // [15, 15, 15, 15] = 60
+    assert(c5.windowSumMs == 60 && c5.windowCount == 4 && !c5.exceededBudget);
+
+    // Sustained slow frames trigger fallback once projected sum hits 180 ms.
+    budget.resetSession();
+    assert(budget.beginPending(2000) == 180);
+    assert(!budget.completeFrame(2070).exceededBudget); // 70 ms
+    assert(budget.beginPending(2100) == 110);
+    assert(!budget.completeFrame(2165).exceededBudget); // 70 + 65 = 135 ms
+    assert(budget.beginPending(2200) == 45);
+    // Early OS timer wakeup before remaining budget expires must not fall back.
+    assert(!budget.onTimeout(2240));
+    assert(!budget.sessionFallback());
+    assert(budget.remainingBudgetMs(2240) == 5);
+    // At 2245 ms, projected sum = 135 + 45 = 180 ms -> fallback activates.
+    assert(budget.onTimeout(2245));
+    assert(budget.sessionFallback());
+    assert(budget.beginPending(2300) == 0);
+
+    // Single stalled first frame hits the full 180 ms budget.
+    budget.resetSession();
+    assert(budget.beginPending(3000) == 180);
+    assert(!budget.onTimeout(3120));
+    assert(budget.onTimeout(3180));
+    assert(budget.sessionFallback());
+
+    // Late completion past the budget also latches session fallback.
+    budget.resetSession();
+    assert(budget.beginPending(4000) == 180);
+    const auto late = budget.completeFrame(4210);
+    assert(late.elapsedMs == 210 && late.exceededBudget);
+    assert(budget.sessionFallback());
+
+    // Hiding the candidate window resets the session back to WebView mode.
+    budget.resetSession();
+    assert(!budget.sessionFallback() && budget.sampleCount() == 0 &&
+           budget.windowSumMs() == 0);
+    assert(budget.beginPending(5000) == 180);
+}
+
 void testStandaloneLayeredWindow() {
     fcitx::LayeredCandidateWindow window;
     ipc::RenderedFrameMetadata meta;
@@ -241,7 +307,8 @@ void testTsfAsyncWakeupAndFallback() {
     assert(webWindow.visible() && !dwWindow.visible());
     assert(webWindow.presentedRevision() == 2);
 
-    // Case 3: Renderer stalls > 40 ms -> automatic fallback to DirectWrite!
+    // Case 3: Visually identical snapshots (e.g. KeyUp / PollState bumping only
+    // revision) must not reject the frame published for the original revision.
     Reply r3 = r2;
     r3.revision = 3;
     r3.candidateGeneration = 3;
@@ -249,10 +316,10 @@ void testTsfAsyncWakeupAndFallback() {
     r3.preeditCursor = 4;
     r3.candidates = {{"你哈", "1", ""}};
     assert(Access::submit(*tsf, r3));
-    pump(75);
-    assert(!webWindow.visible() && dwWindow.visible());
+    Reply r4SameVisual = r3;
+    r4SameVisual.revision = 4;
+    assert(Access::submit(*tsf, r4SameVisual));
 
-    // Case 4: Late WebView frame arrives -> seamlessly resumes WebView popup!
     ipc::RenderedFrameMetadata m3 = m1;
     m3.revision = 3;
     m3.candidateGeneration = 3;
@@ -261,11 +328,84 @@ void testTsfAsyncWakeupAndFallback() {
     assert(webWindow.visible() && !dwWindow.visible());
     assert(webWindow.presentedRevision() == 3);
 
-    // Case 5: Switching render mode to DirectWrite immediately hides WebView.
-    Reply r4 = r3;
-    r4.revision = 4;
-    r4.activeRenderMode = ipc::CandidateRenderMode::DirectWrite;
-    assert(Access::submit(*tsf, r4));
+    // Another visually identical PollState keeps the presented WebView frame.
+    Reply r5SameVisual = r4SameVisual;
+    r5SameVisual.revision = 5;
+    assert(Access::submit(*tsf, r5SameVisual));
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(webWindow.presentedRevision() == 3);
+
+    // Case 4: Single frame slower than 45 ms (e.g. 70 ms) does NOT fall back
+    // prematurely; when it arrives within the 4*45=180 ms window budget it
+    // renders directly in WebView without flashing DirectWrite.
+    Reply r6 = r5SameVisual;
+    r6.revision = 6;
+    r6.candidateGeneration = 4;
+    r6.preedit = "nihao";
+    r6.preeditCursor = 5;
+    r6.candidates = {{"你好呀", "1", ""}};
+    assert(Access::submit(*tsf, r6));
+    pump(70);
+    assert(webWindow.visible() && !dwWindow.visible());
+
+    ipc::RenderedFrameMetadata m6 = m1;
+    m6.revision = 6;
+    m6.candidateGeneration = 4;
+    assert(writer.publish(m6, px1.data(), m6.strideBytes));
+    pump(25);
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(webWindow.presentedRevision() == 6);
+
+    // Case 5: Exhausting the k*n=180 ms window budget falls back to DirectWrite
+    // and latches for the remainder of the popup session (ignoring late frames
+    // to prevent flickering).
+    Reply r7 = r6;
+    r7.revision = 7;
+    r7.candidateGeneration = 5;
+    r7.preedit = "nihaoa";
+    r7.preeditCursor = 6;
+    r7.candidates = {{"你好啊", "1", ""}};
+    assert(Access::submit(*tsf, r7));
+    pump(220);
+    assert(!webWindow.visible() && dwWindow.visible());
+
+    ipc::RenderedFrameMetadata m7 = m1;
+    m7.revision = 7;
+    m7.candidateGeneration = 5;
+    assert(writer.publish(m7, px1.data(), m7.strideBytes));
+    pump(25);
+    assert(!webWindow.visible() && dwWindow.visible());
+
+    // Case 6: Hiding the candidate window (commit / clear) resets fallback
+    // state so the next candidate popup starts in WebView mode again.
+    Reply r8Clear;
+    r8Clear.revision = 8;
+    r8Clear.commit = "你好啊";
+    r8Clear.activeRenderMode = ipc::CandidateRenderMode::WebView;
+    r8Clear.skinRevision = 5;
+    assert(Access::submit(*tsf, r8Clear));
+    assert(!webWindow.visible() && !dwWindow.visible());
+
+    ipc::RenderedFrameMetadata m9 = m1;
+    m9.revision = 9;
+    m9.candidateGeneration = 6;
+    assert(writer.publish(m9, px1.data(), m9.strideBytes));
+
+    Reply r9 = r1;
+    r9.revision = 9;
+    r9.candidateGeneration = 6;
+    r9.preedit = "sh";
+    r9.preeditCursor = 2;
+    r9.candidates = {{"是", "1", ""}};
+    assert(Access::submit(*tsf, r9));
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(webWindow.presentedRevision() == 9);
+
+    // Case 7: Switching render mode to DirectWrite immediately hides WebView.
+    Reply r10 = r9;
+    r10.revision = 10;
+    r10.activeRenderMode = ipc::CandidateRenderMode::DirectWrite;
+    assert(Access::submit(*tsf, r10));
     assert(!webWindow.visible() && dwWindow.visible());
 
     Access::detach(*tsf);
@@ -278,9 +418,11 @@ void testTsfAsyncWakeupAndFallback() {
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     assert(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+    testRenderFallbackBudget();
     testStandaloneLayeredWindow();
     testTsfAsyncWakeupAndFallback();
     CoUninitialize();
-    std::puts("Layered candidate window and 40ms auto-fallback tests passed.");
+    std::puts(
+        "Layered candidate window and sliding-window fallback tests passed.");
     return 0;
 }

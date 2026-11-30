@@ -47,12 +47,26 @@ class WindowsRenderCoordinator {
                        ipc::RenderChannelReply &reply);
 
     void publishCandidateUpdate(uint64_t clientId, uint64_t contextId,
-                                const ipc::KeyReply &reply);
+                                const ipc::KeyReply &reply, bool force = false);
     void publishCandidateClear(uint64_t clientId, uint64_t contextId);
 
     static bool detectWebView2Runtime();
 
   private:
+    struct PublishedVisualState {
+        uint64_t clientId = 0;
+        uint64_t contextId = 0;
+        uint64_t candidateGeneration = 0;
+        uint64_t skinRevision = 0;
+        uint32_t dpi = 96;
+        ipc::CandidateLayout layout = ipc::CandidateLayout::Vertical;
+        bool hasPrev = false;
+        bool hasNext = false;
+        uint32_t selected = UINT32_MAX;
+        std::vector<ipc::Candidate> candidates;
+        bool operator==(const PublishedVisualState &) const = default;
+    };
+
     struct ClientChannel {
         ULONG processId = 0;
         uint32_t dpi = 96;
@@ -94,6 +108,7 @@ class WindowsRenderCoordinator {
     std::deque<ipc::Frame> controlQueue_;
     std::optional<ipc::RendererUpdateCandidatesMsg> latestCandidateUpdate_;
     std::optional<ipc::RendererClearCandidatesMsg> latestCandidateClear_;
+    std::optional<PublishedVisualState> lastPublishedVisual_;
     bool configDirty_ = false;
 
     std::atomic_bool stopping_{false};

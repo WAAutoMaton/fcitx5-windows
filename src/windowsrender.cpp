@@ -134,6 +134,7 @@ void WindowsRenderCoordinator::applySettings(ipc::CandidateRenderMode mode,
     const bool skinChanged =
         ipc::validSkinId(activeSkin) && activeSkin != activeSkinId_;
     const bool modeChanged = mode != configuredMode_;
+    const bool loggingChanged = detailedLogging != detailedLogging_;
     configuredMode_ = mode;
     if (ipc::validSkinId(activeSkin))
         activeSkinId_ = activeSkin;
@@ -145,6 +146,7 @@ void WindowsRenderCoordinator::applySettings(ipc::CandidateRenderMode mode,
         rendererWebViewReady_ = false;
         loadedSkinId_.clear();
         rendererError_.clear();
+        lastPublishedVisual_.reset();
         if (disconnectRendererEvent_)
             SetEvent(disconnectRendererEvent_);
         sendCv_.notify_all();
@@ -155,8 +157,11 @@ void WindowsRenderCoordinator::applySettings(ipc::CandidateRenderMode mode,
         ResetEvent(disconnectRendererEvent_);
 
     if (rendererConnected_) {
-        configDirty_ = true;
-        sendCv_.notify_all();
+        if (explicitTrigger || modeChanged || skinChanged || loggingChanged) {
+            configDirty_ = true;
+            lastPublishedVisual_.reset();
+            sendCv_.notify_all();
+        }
     } else {
         ensureRendererLaunched(explicitTrigger);
     }
@@ -243,6 +248,9 @@ void WindowsRenderCoordinator::detachClient(uint64_t clientId) {
         latestCandidateUpdate_->clientId == clientId) {
         latestCandidateUpdate_.reset();
     }
+    if (lastPublishedVisual_ && lastPublishedVisual_->clientId == clientId) {
+        lastPublishedVisual_.reset();
+    }
     if (hadSection && rendererConnected_) {
         controlQueue_.push_back(ipc::makeRendererFrame(
             ipc::RendererMessageType::UnbindClient,
@@ -296,14 +304,17 @@ bool WindowsRenderCoordinator::attachChannel(
         return false;
 
     auto &ch = it->second;
-    ch.dpi = std::clamp(request.dpi, 48U, 384U);
+    const uint32_t newDpi = std::clamp(request.dpi, 48U, 384U);
+    const bool dpiChanged = ch.dpi != newDpi;
+    ch.dpi = newDpi;
 
     if (configuredMode_ == ipc::CandidateRenderMode::WebView &&
         !rendererConnected_) {
         ensureRendererLaunched(false);
     }
 
-    if (!ch.section || !ch.event) {
+    const bool createdChannel = !ch.section || !ch.event;
+    if (createdChannel) {
         closeChannelHandles(ch);
         ch.section =
             CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
@@ -361,6 +372,13 @@ bool WindowsRenderCoordinator::attachChannel(
     }
     CloseHandle(clientProc);
 
+    if (createdChannel || dpiChanged) {
+        if (lastPublishedVisual_ &&
+            lastPublishedVisual_->clientId == clientId) {
+            lastPublishedVisual_.reset();
+        }
+    }
+
     reply.available = true;
     reply.sectionHandle = reinterpret_cast<ULONG_PTR>(clientSection);
     reply.eventHandle = reinterpret_cast<ULONG_PTR>(clientEvent);
@@ -370,7 +388,8 @@ bool WindowsRenderCoordinator::attachChannel(
 }
 
 void WindowsRenderCoordinator::publishCandidateUpdate(
-    uint64_t clientId, uint64_t contextId, const ipc::KeyReply &reply) {
+    uint64_t clientId, uint64_t contextId, const ipc::KeyReply &reply,
+    bool force) {
     if (reply.candidates.empty()) {
         publishCandidateClear(clientId, contextId);
         return;
@@ -382,9 +401,27 @@ void WindowsRenderCoordinator::publishCandidateUpdate(
         ensureRendererLaunched(false);
         return;
     }
-    uint32_t dpi = 96;
-    if (auto it = clients_.find(clientId); it != clients_.end())
-        dpi = it->second.dpi;
+    const auto it = clients_.find(clientId);
+    if (it == clients_.end() || !it->second.section || !it->second.event) {
+        return;
+    }
+    const uint32_t dpi = it->second.dpi;
+
+    PublishedVisualState visual;
+    visual.clientId = clientId;
+    visual.contextId = contextId;
+    visual.candidateGeneration = reply.candidateGeneration;
+    visual.skinRevision = skinRevision_;
+    visual.dpi = dpi;
+    visual.layout = reply.candidateLayout;
+    visual.hasPrev = reply.hasPrev;
+    visual.hasNext = reply.hasNext;
+    visual.selected = reply.selected;
+    visual.candidates = reply.candidates;
+    if (!force && lastPublishedVisual_ && *lastPublishedVisual_ == visual) {
+        return;
+    }
+    lastPublishedVisual_ = std::move(visual);
 
     ipc::RendererUpdateCandidatesMsg msg;
     msg.clientId = clientId;
@@ -406,6 +443,10 @@ void WindowsRenderCoordinator::publishCandidateUpdate(
 void WindowsRenderCoordinator::publishCandidateClear(uint64_t clientId,
                                                      uint64_t contextId) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (lastPublishedVisual_ && lastPublishedVisual_->clientId == clientId &&
+        lastPublishedVisual_->contextId == contextId) {
+        lastPublishedVisual_.reset();
+    }
     if (!rendererConnected_)
         return;
     if (latestCandidateUpdate_ &&
@@ -539,6 +580,7 @@ void WindowsRenderCoordinator::handleRendererSession(HANDLE pipe,
         rendererWebViewReady_ = false;
         rendererPid_ = rendererPid;
         controlQueue_.clear();
+        lastPublishedVisual_.reset();
 
         ipc::RendererConfigureMsg cfg;
         cfg.skinRevision = skinRevision_;
@@ -665,6 +707,7 @@ void WindowsRenderCoordinator::handleRendererSession(HANDLE pipe,
     rendererWebViewReady_ = false;
     rendererPid_ = 0;
     loadedSkinId_.clear();
+    lastPublishedVisual_.reset();
 }
 
 } // namespace fcitx::win32

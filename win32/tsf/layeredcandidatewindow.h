@@ -15,6 +15,7 @@ class LayeredCandidateWindow {
 
     static bool resolvePhysicalAnchor(HWND owner, RECT &anchor);
     static UINT monitorDpiForAnchor(HWND owner, RECT logicalAnchor);
+    static UINT monitorDpiForWindow(HWND owner);
 
     bool show(const win32::ipc::RenderedFrameMetadata &meta,
               const uint8_t *bgraPixels, HWND owner, RECT logicalAnchor);

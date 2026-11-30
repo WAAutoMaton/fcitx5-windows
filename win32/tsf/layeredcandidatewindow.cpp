@@ -111,6 +111,14 @@ UINT LayeredCandidateWindow::monitorDpiForAnchor(HWND owner,
     return queryMonitorDpi(mon, owner);
 }
 
+UINT LayeredCandidateWindow::monitorDpiForWindow(HWND owner) {
+    ScopedDpiAwareness scope(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HMONITOR mon =
+        owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+              : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    return queryMonitorDpi(mon, owner);
+}
+
 void LayeredCandidateWindow::releaseDib() {
     if (memDc_) {
         if (oldBitmap_) {

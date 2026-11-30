@@ -9,6 +9,7 @@
 #include "langbaritem.h"
 #include "layeredcandidatewindow.h"
 #include "pipeclient.h"
+#include "renderfallback.h"
 #include <atlcomcli.h>
 #include <bitset>
 #include <deque>
@@ -89,6 +90,9 @@ class Tsf : public ITfTextInputProcessorEx,
         return candidates_.visible() || layeredCandidates_.visible();
     }
     bool ensureRenderChannel(uint32_t targetDpi);
+    uint32_t currentContextDpi() const;
+    void resetRenderVisualState();
+    void stopRenderFallbackTimer();
     void detachRenderChannel();
     bool attachRenderChannelHandles(HANDLE section, HANDLE event,
                                     uint32_t targetDpi);
@@ -217,6 +221,24 @@ class Tsf : public ITfTextInputProcessorEx,
     RECT lastCandidateAnchor_{};
     bool hasCandidateAnchor_ = false;
     bool renderFallbackPending_ = false;
+    RenderFallbackBudget renderBudget_;
+    struct CandidateVisualKey {
+        uint64_t contextId = 0;
+        uint64_t candidateGeneration = 0;
+        uint64_t skinRevision = 0;
+        uint32_t dpi = 0;
+        win32::ipc::CandidateLayout layout =
+            win32::ipc::CandidateLayout::Vertical;
+        bool hasPrev = false;
+        bool hasNext = false;
+        uint32_t selected = UINT32_MAX;
+        std::vector<win32::ipc::Candidate> candidates;
+        bool operator==(const CandidateVisualKey &) const = default;
+    };
+    bool hasRenderVisualKey_ = false;
+    CandidateVisualKey renderVisualKey_{};
+    uint64_t expectedRenderRevision_ = 0;
+    bool renderVisualPresented_ = false;
     static constexpr UINT kRenderFrameReadyMessage = WM_APP + 15;
     static constexpr UINT_PTR kRenderFallbackTimerId = 2;
     AboutWindow about_;

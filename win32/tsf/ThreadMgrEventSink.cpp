@@ -67,6 +67,9 @@ bool Tsf::initRemoteContext() {
         return false;
     }
     acceptInputMethod(state_);
+    if (state_.activeRenderMode == win32::ipc::CandidateRenderMode::WebView) {
+        ensureRenderChannel(currentContextDpi());
+    }
     return true;
 }
 
