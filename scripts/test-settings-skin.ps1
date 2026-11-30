@@ -115,21 +115,19 @@ try {
 
     (Find-Id 'SkinOptions').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-For { Find-Id 'WebViewRenderMode' } 'Skin tab did not open.'
-    Wait-For { (Find-Id 'SkinModeSummary').Current.Name -eq 'Current render mode: DirectWrite' } 'DirectWrite summary missing.'
-    Capture 'skins-directwrite' 980 720
-
-    # Switch to WebView mode
-    (Find-Id 'WebViewRenderMode').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Wait-For { Find-Name 'macOS Default' } 'Skin list did not populate after enabling WebView mode.'
+    # WebView mode and win11-fluent skin are enabled by default for unspecified configs.
+    Wait-For { Find-Name 'Windows 11 Fluent' } 'Skin list did not populate by default in WebView mode.'
     foreach ($text in @('macOS Default', 'Windows 11 Fluent', 'Broken skin', 'Active', 'Available', 'Invalid')) {
         if (!(Find-Name $text)) { throw "Missing skin item/status: $text" }
     }
     if ((Find-Id 'SkinDirectory').Current.Name -ne 'C:/isolated-test/skins') { throw 'Skin directory mismatch.' }
-    if ((Find-Id 'CurrentSkinInfo').Current.Name -ne 'Current skin: macOS Default (macos-default)') {
+    if ((Find-Id 'CurrentSkinInfo').Current.Name -ne 'Current skin: Windows 11 Fluent (win11-fluent)') {
         throw "Unexpected initial skin info: $((Find-Id 'CurrentSkinInfo').Current.Name)"
     }
+    Wait-For { (Find-Id 'SkinRuntimeStatus').Current.Name -eq 'WebView2 renderer is running.' } 'SkinRuntimeStatus did not show running renderer by default.'
+    Capture 'skins-webview' 980 720
 
-    # Attempt to select invalid Broken skin -> must be rejected and keep macos-default
+    # Attempt to select invalid Broken skin -> must be rejected and keep win11-fluent
     $brokenText = Find-Name 'Broken skin'
     $brokenItem = $brokenText
     while ($brokenItem -and $brokenItem.Current.ControlType -ne [Windows.Automation.ControlType]::ListItem) {
@@ -140,25 +138,44 @@ try {
         Start-Sleep -Milliseconds 150
     }
 
-    # Select Windows 11 Fluent and Apply
-    $fluentRow = Find-Name 'Windows 11 Fluent'
-    if (!$fluentRow) { throw 'Could not find Windows 11 Fluent row.' }
-    $listItem = $fluentRow
+    # Select macOS Default and Apply
+    $macosRow = Find-Name 'macOS Default'
+    if (!$macosRow) { throw 'Could not find macOS Default row.' }
+    $listItem = $macosRow
     while ($listItem -and $listItem.Current.ControlType -ne [Windows.Automation.ControlType]::ListItem) {
         $listItem = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($listItem)
     }
-    if (!$listItem) { throw 'Could not resolve ListItem container for skin:win11-fluent.' }
+    if (!$listItem) { throw 'Could not resolve ListItem container for skin:macos-default.' }
     $listItem.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 
     (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For {
         $saved = [IO.File]::ReadAllText($file)
-        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=win11-fluent')
-    } 'windows-ui.conf v5 did not persist WebView mode and win11-fluent skin.'
+        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=macos-default')
+    } 'windows-ui.conf v5 did not persist WebView mode and macos-default skin.'
 
-    Wait-For { (Find-Id 'CurrentSkinInfo').Current.Name -eq 'Current skin: Windows 11 Fluent (win11-fluent)' } 'CurrentSkinInfo did not update after Apply.'
-    Wait-For { (Find-Id 'SkinRuntimeStatus').Current.Name -eq 'WebView2 renderer is running.' } 'SkinRuntimeStatus did not show running renderer.'
-    Capture 'skins-webview' 980 720
+    Wait-For { (Find-Id 'CurrentSkinInfo').Current.Name -eq 'Current skin: macOS Default (macos-default)' } 'CurrentSkinInfo did not update after Apply.'
+
+    # Switch to DirectWrite mode and Apply
+    (Find-Id 'WebViewRenderMode').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-For { (Find-Id 'SkinModeSummary').Current.Name -eq 'Current render mode: DirectWrite' } 'DirectWrite summary missing.'
+    Capture 'skins-directwrite' 980 720
+    (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For {
+        $saved = [IO.File]::ReadAllText($file)
+        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=directwrite') -and $saved.Contains('ActiveSkin=macos-default')
+    } 'windows-ui.conf v5 did not persist DirectWrite mode.'
+
+    # Reset to Defaults must restore WebView mode and win11-fluent skin
+    (Find-Name 'Reset to Defaults').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { Find-Name 'Windows 11 Fluent' } 'Reset to Defaults did not restore WebView skin panel.'
+    (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For {
+        $saved = [IO.File]::ReadAllText($file)
+        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=win11-fluent')
+    } 'Reset to Defaults did not persist WebView mode and win11-fluent skin.'
+    Wait-For { (Find-Id 'CurrentSkinInfo').Current.Name -eq 'Current skin: Windows 11 Fluent (win11-fluent)' } 'CurrentSkinInfo did not return to win11-fluent after Reset.'
+    Wait-For { (Find-Id 'SkinRuntimeStatus').Current.Name -eq 'WebView2 renderer is running.' } 'SkinRuntimeStatus did not show running renderer after Reset.'
 
     # Verify Open Skin Folder button creates the user skin directory cleanly
     $userSkinDir = Join-Path $env:FCITX5_TEST_USER_ROOT 'roaming/Fcitx5/skins'

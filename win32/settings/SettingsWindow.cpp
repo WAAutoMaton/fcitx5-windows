@@ -1187,11 +1187,14 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
                 static_cast<int>(ipc::CandidateLayout::Vertical));
             self->detailedLogging_.IsOn(false);
             self->rendering_ = true;
-            self->webViewRenderMode_.IsOn(false);
+            self->webViewRenderMode_.IsOn(true);
             self->selectedSkinDraft_ = std::string(ipc::kDefaultSkinId);
             self->rendering_ = false;
             self->updateSkinModeVisibility();
             self->renderSkinList();
+            if (self->globalPanel_.SelectedItem() == self->skinTab_ &&
+                !self->skinConnected_)
+                self->refreshSkins(true);
             const auto defaults = ipc::defaultShortcuts();
             for (size_t i = 0; i < self->shortcutEditors_.size(); ++i)
                 if (self->shortcutEditors_[i])

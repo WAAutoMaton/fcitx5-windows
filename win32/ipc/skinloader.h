@@ -28,7 +28,7 @@ discoverSkins(const std::filesystem::path &builtinDir,
               const std::filesystem::path &userDir,
               std::string_view activeSkinId);
 
-// Load a specific skin by ID, falling back to macos-default (or synthetic
+// Load a specific skin by ID, falling back to win11-fluent (or synthetic
 // default) if the requested skin is missing or invalid.
 LoadedSkin loadSkin(const std::filesystem::path &builtinDir,
                     const std::filesystem::path &userDir,

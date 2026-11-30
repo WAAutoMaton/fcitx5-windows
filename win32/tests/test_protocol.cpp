@@ -43,11 +43,19 @@ int main() {
     assert(!validSkinId("dir/name"));
     assert(!validSkinId("dir\\name"));
     assert(!validSkinId("C:skin"));
+    assert(kDefaultSkinId == "win11-fluent");
+    GlobalSettings defaultGlobal;
+    assert(defaultGlobal.candidateRenderMode == CandidateRenderMode::WebView &&
+           defaultGlobal.activeSkin == "win11-fluent");
     GlobalSettings global{UiLanguage::TraditionalChinese, 42, true};
     global.candidateLayout = CandidateLayout::Horizontal;
+    global.candidateRenderMode = CandidateRenderMode::DirectWrite;
+    global.activeSkin = "macos-default";
+    GlobalSettings restoredGlobal;
+    assert(decodeGlobalSettings(encodeGlobalSettings(global), restoredGlobal) &&
+           restoredGlobal == global);
     global.candidateRenderMode = CandidateRenderMode::WebView;
     global.activeSkin = "win11-fluent";
-    GlobalSettings restoredGlobal;
     assert(decodeGlobalSettings(encodeGlobalSettings(global), restoredGlobal) &&
            restoredGlobal == global);
     auto globalPayload = encodeGlobalSettings(global);

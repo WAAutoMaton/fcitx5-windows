@@ -111,7 +111,7 @@ class WindowsPipeServer {
     ipc::Shortcuts shortcuts_ = ipc::defaultShortcuts();
     ipc::CandidateLayout candidateLayout_ = ipc::CandidateLayout::Vertical;
     ipc::CandidateRenderMode candidateRenderMode_ =
-        ipc::CandidateRenderMode::DirectWrite;
+        ipc::CandidateRenderMode::WebView;
     std::string activeSkin_{ipc::kDefaultSkinId};
     WindowsRenderCoordinator render_;
     uint64_t settingsEpoch_ = 1;

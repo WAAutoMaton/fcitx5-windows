@@ -68,7 +68,9 @@ int main() {
     std::filesystem::create_directories(directory);
     const auto file = directory / "windows-ui.conf";
     ipc::GlobalSettings actual;
-    assert(i18n::readSettings(file, actual) && actual == ipc::GlobalSettings{});
+    assert(i18n::readSettings(file, actual) && actual == ipc::GlobalSettings{} &&
+           actual.candidateRenderMode == ipc::CandidateRenderMode::WebView &&
+           actual.activeSkin == "win11-fluent");
     ipc::GlobalSettings request{UiLanguage::TraditionalChinese, 1};
     assert(i18n::saveSettings(file, request, actual) ==
            ipc::SettingsError::None);
@@ -146,9 +148,9 @@ int main() {
         assert(contents.find("Version=5") != std::string::npos);
         assert(contents.find("DetailedLogging=false") != std::string::npos);
         assert(contents.find("CandidateLayout=vertical") != std::string::npos);
-        assert(contents.find("CandidateRenderMode=directwrite") !=
+        assert(contents.find("CandidateRenderMode=webview") !=
                std::string::npos);
-        assert(contents.find("ActiveSkin=macos-default") != std::string::npos);
+        assert(contents.find("ActiveSkin=win11-fluent") != std::string::npos);
     }
     request.detailedLogging = true;
     assert(i18n::saveSettings(file, request, actual) ==
@@ -222,18 +224,18 @@ int main() {
               "5=Control+Alt+5\n"));
     assert(i18n::readSettings(file, reloaded) && reloaded.revision == 30 &&
            reloaded.candidateLayout == ipc::CandidateLayout::Horizontal &&
-           reloaded.candidateRenderMode ==
-               ipc::CandidateRenderMode::DirectWrite &&
-           reloaded.activeSkin == "macos-default");
+           reloaded.candidateRenderMode == ipc::CandidateRenderMode::WebView &&
+           reloaded.activeSkin == "win11-fluent");
     request = reloaded;
-    request.candidateRenderMode = ipc::CandidateRenderMode::WebView;
-    request.activeSkin = "win11-fluent";
+    request.candidateRenderMode = ipc::CandidateRenderMode::DirectWrite;
+    request.activeSkin = "macos-default";
     assert(i18n::saveSettings(file, request, actual) ==
            ipc::SettingsError::None);
     assert(i18n::readSettings(file, reloaded) && reloaded == actual &&
            reloaded.revision == 31 &&
-           reloaded.candidateRenderMode == ipc::CandidateRenderMode::WebView &&
-           reloaded.activeSkin == "win11-fluent");
+           reloaded.candidateRenderMode ==
+               ipc::CandidateRenderMode::DirectWrite &&
+           reloaded.activeSkin == "macos-default");
     request = reloaded;
     request.activeSkin = "../invalid";
     assert(i18n::saveSettings(file, request, actual) ==

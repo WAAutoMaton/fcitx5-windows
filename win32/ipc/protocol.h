@@ -79,7 +79,7 @@ constexpr bool validCandidateRenderMode(CandidateRenderMode mode) {
     return mode <= CandidateRenderMode::WebView;
 }
 
-constexpr std::string_view kDefaultSkinId = "macos-default";
+constexpr std::string_view kDefaultSkinId = "win11-fluent";
 constexpr size_t kMaxSkinIdLength = 128;
 
 constexpr bool validSkinId(std::string_view id) {
@@ -142,7 +142,7 @@ struct GlobalSettings {
     bool detailedLogging = false;
     Shortcuts shortcuts = defaultShortcuts();
     CandidateLayout candidateLayout = CandidateLayout::Vertical;
-    CandidateRenderMode candidateRenderMode = CandidateRenderMode::DirectWrite;
+    CandidateRenderMode candidateRenderMode = CandidateRenderMode::WebView;
     std::string activeSkin = std::string(kDefaultSkinId);
     bool operator==(const GlobalSettings &) const = default;
 };

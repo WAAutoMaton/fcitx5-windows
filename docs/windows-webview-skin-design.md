@@ -175,14 +175,14 @@ sequenceDiagram
 在 `win32/settings/SettingsWindow.*` 的全局设置 `TabView` 中新增**皮肤**标签页（位于**插件**与**快捷键**之间），交互与保存语义同现有全局设置完全一致：
 
 1. **渲染模式开关区（顶部卡片）**：
-   - **候选窗渲染模式**（`ToggleSwitch`）：关闭为**原生 DirectWrite 模式**（默认，极轻量系统原生绘制），开启为**WebView 皮肤模式**（服务端渲染，支持 `fcitx5-macos` / `fcitx5-js` 皮肤）。
+   - **候选窗渲染模式**（`ToggleSwitch`）：开启为**WebView 皮肤模式**（默认，服务端渲染，支持 `fcitx5-macos` / `fcitx5-js` 皮肤），关闭为**原生 DirectWrite 模式**（极轻量系统原生绘制）。
    - **运行状态提示**：实时展示 WebView2 Runtime 检测结果与渲染进程状态（如：`当前使用：原生 DirectWrite` / `WebView 渲染器已就绪（Runtime 13x.0...）` / `未检测到 Microsoft Edge WebView2 Runtime，已自动回退至 DirectWrite`）。若缺少 WebView2 Runtime，保持开关可切回或给出引导说明而不崩溃。
 2. **皮肤管理区（WebView 模式启用时可交互，DirectWrite 模式下灰显禁用）**：
    - **当前生效皮肤**：顶部状态栏明确展示 Core/Renderer 当前实际加载生效的皮肤名称、标识、来源（内置 / 用户目录）及状态（正常加载 / 加载失败已回退默认皮肤及具体错误摘要）。
    - **皮肤列表与切换**：`ListView` 列出内置与用户目录中扫描到的全部皮肤（展示皮肤显示名、目录/文件名、作者与亮暗模式标签；格式损坏的皮肤标为不可用并附简短原因）。用户点击条目更新当前草稿选择。
    - **目录与刷新操作**：提供只读的用户皮肤目录路径展示、**打开皮肤文件夹**按钮（目录不存在时自动创建并用资源管理器打开，Core 未运行时亦可本地打开 `%APPDATA%/Fcitx5/skins`）以及**刷新列表**按钮（标签页可见时支持定时轻量同步 `GetSkins`）。
 3. **草稿与底部按钮语义**：
-   - 修改渲染模式开关或选中新皮肤均进入未保存草稿状态；点击底部**应用**后通过 `SetGlobalSettings` 原子保存并即时热切换渲染模式或皮肤（无需重启 Core 或目标应用）；点击**重置为默认值**将草稿恢复为 `DirectWrite` 模式与默认皮肤；有未应用草稿切换页面时弹出统一的保存/放弃/取消对话框。
+   - 修改渲染模式开关或选中新皮肤均进入未保存草稿状态；点击底部**应用**后通过 `SetGlobalSettings` 原子保存并即时热切换渲染模式或皮肤（无需重启 Core 或目标应用）；点击**重置为默认值**将草稿恢复为 `WebView` 模式与默认皮肤（`win11-fluent`）；有未应用草稿切换页面时弹出统一的保存/放弃/取消对话框。
    - 所有新增文案接入 `win32/i18n` gettext 翻译目录（覆盖 `zh_CN`、`zh_TW`、`en`、`ja`、`ko`）。
 
 ### 配置持久化与 IPC v18 变更
@@ -190,10 +190,10 @@ sequenceDiagram
 `win32/ipc/protocol.h` 的修改同步覆盖 Core、TSF DLL、Renderer 与 Settings：
 
 1. **`conf/windows-ui.conf` v4 → v5**：
-   - 新增 `CandidateRenderMode=directwrite|webview`（v1–v4 迁移默认值为 `directwrite`）与 `ActiveSkin=<skin-id>`（默认值为 `macos-default`），与 UI 语言、详细日志、快捷键、候选框布局共享全局设置原子写入与 `revision`。
+   - 新增 `CandidateRenderMode=directwrite|webview`（默认值为 `webview`，v1–v4 迁移默认值为 `webview`）与 `ActiveSkin=<skin-id>`（默认值为 `win11-fluent`），与 UI 语言、详细日志、快捷键、候选框布局共享全局设置原子写入与 `revision`。
 2. **协议结构扩展**：
    - 新增 `enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };`
-   - `GlobalSettings` 增加 `CandidateRenderMode candidateRenderMode = CandidateRenderMode::DirectWrite;` 与 `std::string activeSkin = "macos-default";`。
+   - `GlobalSettings` 增加 `CandidateRenderMode candidateRenderMode = CandidateRenderMode::WebView;` 与 `std::string activeSkin = "win11-fluent";`。
    - `KeyReply` 增加当前生效的 `CandidateRenderMode activeRenderMode`（当配置为 `WebView` 但渲染进程不可用或未就绪时，Core/TSF 据此无缝走 `DirectWrite` 回退）与 `uint64_t skinRevision`。
    - 新增全局管理消息 `GetSkins` / `SkinsReply`（强制 `contextId = 0`，AppContainer `-input` 入口拒绝访问）：
 

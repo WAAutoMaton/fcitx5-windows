@@ -158,12 +158,12 @@ int main(int argc, char **argv) {
     std::filesystem::create_directories(builtinDir);
     std::filesystem::create_directories(userDir);
 
-    // 1. Built-in macOS .conf skin
-    writeText(builtinDir / "macos-default.conf",
-              "[Metadata]\nName=macOS Default\nAuthor=Fcitx5\n"
-              "[LightMode]\nOverrideDefault=True\nPanelColor=#ffffff\n"
+    // 1. Built-in Windows 11 Fluent .conf skin
+    writeText(builtinDir / "win11-fluent.conf",
+              "[Metadata]\nName=Windows 11 Fluent\nAuthor=Fcitx5\n"
+              "[LightMode]\nOverrideDefault=True\nPanelColor=#f9f9f9\n"
               "[DarkMode]\nOverrideDefault=True\nSameWithLightMode=False\n"
-              "PanelColor=#1e1e1e\n[Size]\nOverrideDefault=True\nBorderRadius=12\n");
+              "PanelColor=#2c2c2c\n[Size]\nOverrideDefault=True\nBorderRadius=8\n");
 
     // 2. fcitx5-theme-collection style .conf without [Metadata] and with # comments
     writeText(userDir / "Matcha.conf",
@@ -211,7 +211,7 @@ int main(int argc, char **argv) {
     bool sawDefault = false, sawMatcha = false, sawJs = false,
          sawZip = false, sawUnsafe = false, sawBroken = false;
     for (const auto &item : list) {
-        if (item.id == "macos-default") {
+        if (item.id == "win11-fluent") {
             sawDefault = true;
             assert(item.source == ipc::SkinSource::Builtin &&
                    item.status == ipc::SkinStatus::Valid &&
@@ -264,10 +264,23 @@ int main(int argc, char **argv) {
     assert(!fallback && loadedZip.info.name == "Zipped Skin" &&
            loadedZip.userCss.find("font-weight: 600") != std::string::npos);
 
-    // Invalid skin falls back cleanly to macos-default.
+    // Unspecified or invalid skin falls back cleanly to win11-fluent.
+    const auto loadedEmpty =
+        skin::loadSkin(builtinDir, userDir, "", &fallback);
+    assert(fallback && loadedEmpty.info.id == "win11-fluent");
+
     const auto loadedFallback =
         skin::loadSkin(builtinDir, userDir, "broken", &fallback);
-    assert(fallback && loadedFallback.info.id == "macos-default");
+    assert(fallback && loadedFallback.info.id == "win11-fluent");
+
+    // Empty directories synthesize default win11-fluent metadata.
+    const auto emptyDir = root / "empty";
+    std::filesystem::create_directories(emptyDir);
+    const auto synthList =
+        skin::discoverSkins(emptyDir, emptyDir, ipc::kDefaultSkinId);
+    assert(synthList.size() == 1 && synthList[0].id == "win11-fluent" &&
+           synthList[0].name == "Windows 11 Fluent" &&
+           synthList[0].status == ipc::SkinStatus::Active);
 
     std::filesystem::remove_all(root);
     return 0;

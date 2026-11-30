@@ -91,7 +91,7 @@ class WindowsRenderCoordinator {
     mutable std::mutex mutex_;
     std::condition_variable sendCv_;
     ipc::CandidateRenderMode configuredMode_ =
-        ipc::CandidateRenderMode::DirectWrite;
+        ipc::CandidateRenderMode::WebView;
     std::string activeSkinId_{ipc::kDefaultSkinId};
     uint64_t skinRevision_ = 1;
     bool detailedLogging_ = false;

@@ -1185,7 +1185,7 @@ void collectDirectoryCandidates(
 LoadedSkin syntheticFallbackSkin() {
     LoadedSkin skin;
     skin.info.id = std::string(ipc::kDefaultSkinId);
-    skin.info.name = "macOS Default";
+    skin.info.name = "Windows 11 Fluent";
     skin.info.author = "Fcitx5";
     skin.info.description = "Built-in adaptive WebView skin";
     skin.info.source = ipc::SkinSource::Builtin;
