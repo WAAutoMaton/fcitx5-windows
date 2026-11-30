@@ -51,10 +51,49 @@ void distributeHorizontalWidths(std::vector<float> &widths, float available) {
     }
 }
 
-D2D1_COLOR_F systemColor(int index) {
-    const auto color = GetSysColor(index);
+D2D1_COLOR_F colorFromColorRef(COLORREF color) {
     return D2D1::ColorF(GetRValue(color) / 255.f, GetGValue(color) / 255.f,
                         GetBValue(color) / 255.f);
+}
+
+const char *themeModeName(CandidateWindow::ThemeMode mode) {
+    switch (mode) {
+    case CandidateWindow::ThemeMode::Light:
+        return "light";
+    case CandidateWindow::ThemeMode::Dark:
+        return "dark";
+    case CandidateWindow::ThemeMode::HighContrast:
+        return "high_contrast";
+    }
+    return "light";
+}
+
+bool palettesEqual(const CandidateWindow::Palette &lhs,
+                   const CandidateWindow::Palette &rhs) {
+    return lhs.background == rhs.background && lhs.border == rhs.border &&
+           lhs.highlight == rhs.highlight && lhs.text == rhs.text &&
+           lhs.label == rhs.label && lhs.comment == rhs.comment &&
+           lhs.highlightText == rhs.highlightText &&
+           lhs.highlightLabel == rhs.highlightLabel &&
+           lhs.highlightComment == rhs.highlightComment;
+}
+
+bool isHighContrastEnabled() {
+    HIGHCONTRASTW hc{};
+    hc.cbSize = sizeof(hc);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) !=
+               FALSE &&
+           (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+bool queryRegistryThemeDword(const wchar_t *valueName, DWORD &outValue) {
+    DWORD size = sizeof(outValue);
+    return RegGetValueW(
+               HKEY_CURRENT_USER,
+               L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\"
+               L"Personalize",
+               valueName, RRF_RT_REG_DWORD, nullptr, &outValue,
+               &size) == ERROR_SUCCESS;
 }
 
 bool workArea(const RECT &anchor, RECT &work) {
@@ -95,6 +134,84 @@ CandidateWindow::~CandidateWindow() {
     }
     if (module_) {
         UnregisterClassW(kWindowClass, module_);
+    }
+}
+
+CandidateWindow::ThemeMode CandidateWindow::detectSystemTheme() {
+    if (isHighContrastEnabled()) {
+        return ThemeMode::HighContrast;
+    }
+    DWORD light = 1;
+    if (queryRegistryThemeDword(L"AppsUseLightTheme", light)) {
+        return light == 0 ? ThemeMode::Dark : ThemeMode::Light;
+    }
+    if (queryRegistryThemeDword(L"SystemUsesLightTheme", light)) {
+        return light == 0 ? ThemeMode::Dark : ThemeMode::Light;
+    }
+    return ThemeMode::Light;
+}
+
+CandidateWindow::Palette CandidateWindow::paletteForTheme(ThemeMode mode) {
+    switch (mode) {
+    case ThemeMode::Dark:
+        return {
+            RGB(0x2C, 0x2C, 0x2C), // background
+            RGB(0x45, 0x45, 0x45), // border
+            RGB(0x00, 0x5F, 0xB8), // highlight
+            RGB(0xF3, 0xF3, 0xF3), // text
+            RGB(0xB5, 0xB5, 0xB5), // label
+            RGB(0xA6, 0xA6, 0xA6), // comment
+            RGB(0xFF, 0xFF, 0xFF), // highlightText
+            RGB(0xFF, 0xFF, 0xFF), // highlightLabel
+            RGB(0xE0, 0xEE, 0xFF), // highlightComment
+        };
+    case ThemeMode::HighContrast:
+        return {
+            GetSysColor(COLOR_WINDOW),        GetSysColor(COLOR_3DSHADOW),
+            GetSysColor(COLOR_HIGHLIGHT),     GetSysColor(COLOR_WINDOWTEXT),
+            GetSysColor(COLOR_WINDOWTEXT),    GetSysColor(COLOR_GRAYTEXT),
+            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHTTEXT),
+            GetSysColor(COLOR_HIGHLIGHTTEXT),
+        };
+    case ThemeMode::Light:
+    default:
+        return {
+            RGB(0xF9, 0xF9, 0xF9), // background
+            RGB(0xD1, 0xD1, 0xD1), // border
+            RGB(0x00, 0x67, 0xC0), // highlight
+            RGB(0x1B, 0x1B, 0x1B), // text
+            RGB(0x5D, 0x5D, 0x5D), // label
+            RGB(0x6E, 0x6E, 0x6E), // comment
+            RGB(0xFF, 0xFF, 0xFF), // highlightText
+            RGB(0xFF, 0xFF, 0xFF), // highlightLabel
+            RGB(0xE0, 0xEE, 0xFF), // highlightComment
+        };
+    }
+}
+
+bool CandidateWindow::isThemeSettingChange(WPARAM wParam, LPARAM lParam) {
+    if (wParam == SPI_SETHIGHCONTRAST || lParam == 0) {
+        return true;
+    }
+    const auto *section = reinterpret_cast<const wchar_t *>(lParam);
+    return lstrcmpiW(section, L"ImmersiveColorSet") == 0 ||
+           lstrcmpiW(section, L"HighContrast") == 0;
+}
+
+void CandidateWindow::refreshTheme() {
+    const auto previousMode = themeMode_;
+    const auto previousPalette = palette_;
+    const auto mode = themeDetector_ ? themeDetector_() : detectSystemTheme();
+    const auto palette = paletteForTheme(mode);
+    const bool changed = themeDirty_ || mode != previousMode ||
+                         !palettesEqual(palette, previousPalette);
+    themeMode_ = mode;
+    palette_ = palette;
+    themeDirty_ = false;
+    if (changed && win32::diagnostic::tsfLogger().enabled()) {
+        win32::diagnostic::tsfLogger().event(win32::diagnostic::Level::Debug,
+                                             "popup_theme_change",
+                                             {{"mode", themeModeName(mode)}});
     }
 }
 
@@ -463,6 +580,9 @@ void CandidateWindow::show(const PipeClient::KeyReply &reply, HWND owner,
         hide();
         return;
     }
+    if (!visible() || themeDirty_) {
+        refreshTheme();
+    }
     anchor_ = anchor;
     selected_ = reply.selected;
     HINSTANCE module = nullptr;
@@ -510,6 +630,9 @@ bool CandidateWindow::update(const PipeClient::KeyReply &reply) {
         !scope.valid() || !initialize() || !updateRows(reply)) {
         hide();
         return false;
+    }
+    if (themeDirty_) {
+        refreshTheme();
     }
     selected_ = reply.selected;
     position();
@@ -577,9 +700,12 @@ HRESULT CandidateWindow::createTarget(HDC dc) {
     ID2D1RenderTarget *drawingTarget =
         useDcTarget_ ? static_cast<ID2D1RenderTarget *>(dcTarget_.p)
                      : target_.p;
+    if (themeDirty_) {
+        refreshTheme();
+    }
     if (!brush_) {
         const auto result = drawingTarget->CreateSolidColorBrush(
-            systemColor(COLOR_WINDOWTEXT), &brush_);
+            colorFromColorRef(palette_.text), &brush_);
         diagnosticResult(L"CreateSolidColorBrush", result);
         if (FAILED(result)) {
             discardTarget();
@@ -592,8 +718,11 @@ HRESULT CandidateWindow::createTarget(HDC dc) {
 
 HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
                               ID2D1SolidColorBrush *brush) {
+    if (themeDirty_) {
+        refreshTheme();
+    }
     target->BeginDraw();
-    target->Clear(systemColor(COLOR_WINDOW));
+    target->Clear(colorFromColorRef(palette_.background));
     const auto size = target->GetSize();
     const bool horizontal =
         candidateLayout_ == win32::ipc::CandidateLayout::Horizontal;
@@ -604,7 +733,7 @@ HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
         const auto rowHeight = bounds.bottom - bounds.top;
         const bool selected = index == selected_;
         if (selected) {
-            brush->SetColor(systemColor(COLOR_HIGHLIGHT));
+            brush->SetColor(colorFromColorRef(palette_.highlight));
             const auto highlight =
                 horizontal ? bounds
                            : D2D1::RectF(bounds.left + kBorder, bounds.top,
@@ -613,24 +742,25 @@ HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
         }
         const auto &row = rows_[index];
         target->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_ALIASED);
-        auto draw = [&](const Text &text, float left, int color) {
+        auto draw = [&](const Text &text, float left, COLORREF color) {
             if (text.value.empty() || left >= bounds.right - itemPaddingX) {
                 return;
             }
-            brush->SetColor(systemColor(color));
+            brush->SetColor(colorFromColorRef(color));
             target->DrawTextLayout(
                 D2D1::Point2F(left, bounds.top + (rowHeight - text.height) / 2 +
                                         text.overhangTop),
                 text.layout, brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         };
-        const auto color = selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT;
-        draw(row.label, bounds.left + itemPaddingX, color);
-        draw(row.text, placement.textLeft, color);
+        draw(row.label, bounds.left + itemPaddingX,
+             selected ? palette_.highlightLabel : palette_.label);
+        draw(row.text, placement.textLeft,
+             selected ? palette_.highlightText : palette_.text);
         draw(row.comment, placement.commentLeft,
-             selected ? COLOR_HIGHLIGHTTEXT : COLOR_GRAYTEXT);
+             selected ? palette_.highlightComment : palette_.comment);
         target->PopAxisAlignedClip();
     }
-    brush->SetColor(systemColor(COLOR_3DSHADOW));
+    brush->SetColor(colorFromColorRef(palette_.border));
     target->DrawRectangle(
         D2D1::RectF(.5f, .5f, size.width - .5f, size.height - .5f), brush,
         kBorder);
@@ -711,13 +841,36 @@ LRESULT CALLBACK CandidateWindow::windowProc(HWND window, UINT message,
             }
             return 0;
         case WM_SIZE:
-        case WM_SYSCOLORCHANGE:
-        case WM_THEMECHANGED:
             if (win32::diagnostic::tsfLogger().enabled())
                 win32::diagnostic::tsfLogger().event(
                     win32::diagnostic::Level::Debug, "popup_window_change",
                     {{"message", message}});
             InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        case WM_SETTINGCHANGE:
+            if (isThemeSettingChange(wParam, lParam)) {
+                self->themeDirty_ = true;
+                self->refreshTheme();
+                if (win32::diagnostic::tsfLogger().enabled())
+                    win32::diagnostic::tsfLogger().event(
+                        win32::diagnostic::Level::Debug, "popup_window_change",
+                        {{"message", message}});
+                if (IsWindowVisible(window)) {
+                    InvalidateRect(window, nullptr, FALSE);
+                }
+            }
+            return 0;
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+            self->themeDirty_ = true;
+            self->refreshTheme();
+            if (win32::diagnostic::tsfLogger().enabled())
+                win32::diagnostic::tsfLogger().event(
+                    win32::diagnostic::Level::Debug, "popup_window_change",
+                    {{"message", message}});
+            if (IsWindowVisible(window)) {
+                InvalidateRect(window, nullptr, FALSE);
+            }
             return 0;
         case WM_DISPLAYCHANGE:
             win32::diagnostic::tsfLogger().event(

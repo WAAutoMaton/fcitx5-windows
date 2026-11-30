@@ -49,6 +49,18 @@ struct CandidateWindowTestAccess {
     static void factory(CandidateWindow &view, ID2D1Factory *factory) {
         view.drawingFactory_ = factory;
     }
+    static CandidateWindow::ThemeMode themeMode(const CandidateWindow &view) {
+        return view.themeMode_;
+    }
+    static CandidateWindow::Palette palette(const CandidateWindow &view) {
+        return view.palette_;
+    }
+    static void setThemeDetector(CandidateWindow &view,
+                                 CandidateWindow::ThemeDetector detector) {
+        view.themeDetector_ = detector;
+        view.themeDirty_ = true;
+    }
+    static void refreshTheme(CandidateWindow &view) { view.refreshTheme(); }
     static bool usesDc(const CandidateWindow &view) {
         return view.useDcTarget_ && view.dcTarget_ && !view.target_;
     }
@@ -527,13 +539,14 @@ void fallbackTests(IWICImagingFactory *factory) {
                 client.right * 4, client.right * client.bottom * 4,
                 static_cast<BYTE *>(pixels), &rendered)));
             assert(coloredPixels(rendered) > 30);
+            const auto palette = Access::palette(view);
             const auto *bytes = static_cast<const BYTE *>(pixels);
             size_t textPixels = 0, selectedPixels = 0;
             for (LONG i = 0; i < client.right * client.bottom; ++i) {
                 const auto color =
                     RGB(bytes[i * 4 + 2], bytes[i * 4 + 1], bytes[i * 4]);
-                textPixels += color == GetSysColor(COLOR_WINDOWTEXT);
-                selectedPixels += color == GetSysColor(COLOR_HIGHLIGHT);
+                textPixels += color == palette.text;
+                selectedPixels += color == palette.highlight;
             }
             assert(textPixels > 30 && selectedPixels > 100);
             // Bind back to the window before releasing the temporary DC.
@@ -749,7 +762,8 @@ void preview(IWICImagingFactory *factory,
         nullptr, width * 4, static_cast<UINT>(actual.size()), actual.data())));
     const auto scale = GetDpiForWindow(window) / 96.f;
     const auto at = (static_cast<size_t>(50 * scale) * width + width - 8) * 4;
-    const auto highlight = GetSysColor(COLOR_HIGHLIGHT);
+    const auto palette = Access::palette(view);
+    const auto highlight = palette.highlight;
     assert(actual[at] == GetBValue(highlight) &&
            actual[at + 1] == GetGValue(highlight) &&
            actual[at + 2] == GetRValue(highlight));
@@ -810,7 +824,7 @@ void preview(IWICImagingFactory *factory,
     unselectedTopStrip.bottom =
         std::min(unselectedTopStrip.bottom, unselectedTopStrip.top + 3);
     assert(matchingPixels(hCaptured, selectedTopStrip, highlight) > 0);
-    if (highlight != GetSysColor(COLOR_WINDOW)) {
+    if (highlight != palette.background) {
         assert(matchingPixels(hCaptured, unselectedTopStrip, highlight) == 0);
     }
     SelectObject(hMemory, hOld);
@@ -948,8 +962,10 @@ void horizontalLayoutTests(IWICImagingFactory *factory,
     auto horizontalFixture = fixture();
     horizontalFixture.candidateLayout =
         fcitx::win32::ipc::CandidateLayout::Horizontal;
-    const auto highlight = GetSysColor(COLOR_HIGHLIGHT);
-    const auto background = GetSysColor(COLOR_WINDOW);
+    Access::refreshTheme(view);
+    const auto palette = Access::palette(view);
+    const auto highlight = palette.highlight;
+    const auto background = palette.background;
     for (const UINT dpi : {96u, 192u}) {
         Access::prepare(view, horizontalFixture, dpi);
         for (size_t i = 1; i < horizontalFixture.candidates.size(); ++i) {
@@ -1150,6 +1166,254 @@ void horizontalWindowTests() {
     view.hide();
     assert(SetThreadDpiAwarenessContext(initial));
 }
+
+double relativeLuminance(COLORREF color) {
+    auto channel = [](BYTE v) {
+        const double s = v / 255.0;
+        return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(GetRValue(color)) +
+           0.7152 * channel(GetGValue(color)) +
+           0.0722 * channel(GetBValue(color));
+}
+
+double contrastRatio(COLORREF a, COLORREF b) {
+    const double l1 = relativeLuminance(a);
+    const double l2 = relativeLuminance(b);
+    return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+}
+
+CComPtr<IWICBitmap> renderDcPixels(IWICImagingFactory *factory,
+                                   fcitx::CandidateWindow &view, UINT dpi) {
+    const auto client = Access::prepareDc(view, dpi);
+    const auto dc = CreateCompatibleDC(nullptr);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = client.right;
+    info.bmiHeader.biHeight = -client.bottom;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void *pixels = nullptr;
+    const auto bitmap =
+        CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    assert(dc && bitmap && pixels);
+    const auto old = SelectObject(dc, bitmap);
+    assert(SUCCEEDED(Access::drawDc(view, dc, dpi)));
+    GdiFlush();
+    CComPtr<IWICBitmap> rendered;
+    assert(SUCCEEDED(factory->CreateBitmapFromMemory(
+        client.right, client.bottom, GUID_WICPixelFormat32bppBGR,
+        client.right * 4, client.right * client.bottom * 4,
+        static_cast<BYTE *>(pixels), &rendered)));
+    const auto window = Access::window(view);
+    InvalidateRect(window, nullptr, FALSE);
+    UpdateWindow(window);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    return rendered;
+}
+
+fcitx::CandidateWindow::ThemeMode gSimulatedTheme =
+    fcitx::CandidateWindow::ThemeMode::Light;
+
+fcitx::CandidateWindow::ThemeMode simulatedThemeDetector() {
+    return gSimulatedTheme;
+}
+
+void themeTests(IWICImagingFactory *factory,
+                const std::filesystem::path &directory) {
+    using Mode = fcitx::CandidateWindow::ThemeMode;
+    const auto light = fcitx::CandidateWindow::paletteForTheme(Mode::Light);
+    const auto dark = fcitx::CandidateWindow::paletteForTheme(Mode::Dark);
+    const auto highContrast =
+        fcitx::CandidateWindow::paletteForTheme(Mode::HighContrast);
+
+    // 1. Light and dark palettes have distinct surfaces and WCAG AA contrast.
+    assert(relativeLuminance(light.background) > 0.85);
+    assert(relativeLuminance(dark.background) < 0.08);
+    assert(light.background != dark.background);
+    assert(light.border != dark.border);
+    assert(light.text != dark.text);
+    assert(contrastRatio(light.text, light.background) >= 7.0);
+    assert(contrastRatio(light.label, light.background) >= 4.5);
+    assert(contrastRatio(light.comment, light.background) >= 4.5);
+    assert(contrastRatio(light.highlightText, light.highlight) >= 4.5);
+    assert(contrastRatio(light.highlightComment, light.highlight) >= 4.5);
+    assert(contrastRatio(dark.text, dark.background) >= 7.0);
+    assert(contrastRatio(dark.label, dark.background) >= 4.5);
+    assert(contrastRatio(dark.comment, dark.background) >= 4.5);
+    assert(contrastRatio(dark.highlightText, dark.highlight) >= 4.5);
+    assert(contrastRatio(dark.highlightComment, dark.highlight) >= 4.5);
+    assert(highContrast.background == GetSysColor(COLOR_WINDOW));
+    assert(highContrast.border == GetSysColor(COLOR_3DSHADOW));
+    assert(highContrast.highlight == GetSysColor(COLOR_HIGHLIGHT));
+    assert(highContrast.text == GetSysColor(COLOR_WINDOWTEXT));
+    assert(highContrast.comment == GetSysColor(COLOR_GRAYTEXT));
+    assert(highContrast.highlightText == GetSysColor(COLOR_HIGHLIGHTTEXT));
+
+    // 2. Offscreen WIC rendering checks exact palette pixels across modes,
+    // layouts, and DPIs.
+    for (const Mode mode : {Mode::Light, Mode::Dark, Mode::HighContrast}) {
+        gSimulatedTheme = mode;
+        const auto expected = fcitx::CandidateWindow::paletteForTheme(mode);
+        for (const auto layout :
+             {fcitx::win32::ipc::CandidateLayout::Vertical,
+              fcitx::win32::ipc::CandidateLayout::Horizontal}) {
+            const bool horizontal =
+                layout == fcitx::win32::ipc::CandidateLayout::Horizontal;
+            for (const UINT dpi : {96u, 192u}) {
+                fcitx::CandidateWindow view;
+                Access::setThemeDetector(view, &simulatedThemeDetector);
+                auto reply = fixture();
+                reply.candidateLayout = layout;
+                Access::prepare(view, reply, dpi);
+                auto bitmap = Access::render(view, factory);
+                assert(Access::themeMode(view) == mode);
+
+                UINT width = 0, height = 0;
+                assert(SUCCEEDED(bitmap->GetSize(&width, &height)));
+                const RECT borderStrip{0, 0, static_cast<LONG>(width), 1};
+                assert(matchingPixels(bitmap, borderStrip, expected.border) >
+                       width / 2);
+
+                auto selectedStrip =
+                    dipRectToPixels(Access::bounds(view, 1), dpi, 2);
+                selectedStrip.bottom =
+                    std::min(selectedStrip.bottom, selectedStrip.top + 3);
+                assert(matchingPixels(bitmap, selectedStrip,
+                                      expected.highlight) > 0);
+
+                auto unselectedStrip =
+                    dipRectToPixels(Access::bounds(view, 0), dpi, 2);
+                unselectedStrip.bottom =
+                    std::min(unselectedStrip.bottom, unselectedStrip.top + 3);
+                assert(matchingPixels(bitmap, unselectedStrip,
+                                      expected.background) > 0);
+
+                if (mode != Mode::HighContrast) {
+                    Reply mono;
+                    mono.candidateLayout = layout;
+                    mono.candidates = {{"ABC 123", "1", "note"}};
+                    Access::prepare(view, mono, dpi);
+                    auto monoBitmap = Access::render(view, factory);
+                    assert(coloredPixels(monoBitmap) == 0);
+                    const RECT itemRect =
+                        dipRectToPixels(Access::bounds(view, 0), dpi, 1);
+                    assert(matchingPixels(monoBitmap, itemRect,
+                                          expected.background, true) > 30);
+                }
+
+                if (!directory.empty() && dpi == 96 &&
+                    mode != Mode::HighContrast) {
+                    const std::wstring name =
+                        std::wstring(L"candidates-") +
+                        (horizontal ? L"horizontal-" : L"") +
+                        (mode == Mode::Dark ? L"dark" : L"light") +
+                        L"-96dpi.png";
+                    save(factory, bitmap, directory / name);
+                }
+            }
+        }
+    }
+
+    // 3. Real HWND automatic switching on system theme change messages and
+    // re-show after hiding (both default HWND target and DC software path).
+    const auto previous = SetThreadDpiAwarenessContext(
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    {
+        // Default instance follows real system detection.
+        fcitx::CandidateWindow systemView;
+        systemView.show(fixture(), nullptr, {120, 120, 121, 140});
+        assert(systemView.visible());
+        assert(Access::themeMode(systemView) ==
+               fcitx::CandidateWindow::detectSystemTheme());
+        systemView.hide();
+    }
+    for (const bool useDcFallback : {false, true}) {
+        gSimulatedTheme = Mode::Light;
+        fcitx::CandidateWindow view;
+        CComPtr<FailingHwndFactory> failing;
+        if (useDcFallback) {
+            failing.Attach(new FailingHwndFactory);
+            Access::factory(view, failing);
+        }
+        Access::setThemeDetector(view, &simulatedThemeDetector);
+        const auto reply = fixture();
+        view.show(reply, nullptr, {160, 160, 161, 180});
+        assert(view.visible());
+        assert(Access::themeMode(view) == Mode::Light);
+        const auto window = Access::window(view);
+        const auto dpi = GetDpiForWindow(window);
+
+        auto verifySurface = [&](const fcitx::CandidateWindow::Palette &pal) {
+            UpdateWindow(window);
+            assert(view.visible());
+            assert(!GetUpdateRect(window, nullptr, FALSE));
+            auto rendered = useDcFallback ? renderDcPixels(factory, view, dpi)
+                                          : Access::render(view, factory);
+            auto selectedStrip =
+                dipRectToPixels(Access::bounds(view, 1), dpi, 2);
+            selectedStrip.bottom =
+                std::min(selectedStrip.bottom, selectedStrip.top + 3);
+            assert(matchingPixels(rendered, selectedStrip, pal.highlight) > 0);
+            auto unselectedStrip =
+                dipRectToPixels(Access::bounds(view, 0), dpi, 2);
+            unselectedStrip.bottom =
+                std::min(unselectedStrip.bottom, unselectedStrip.top + 3);
+            assert(matchingPixels(rendered, unselectedStrip, pal.background) >
+                   0);
+        };
+
+        verifySurface(light);
+
+        // Unrelated WM_SETTINGCHANGE section does not switch theme.
+        gSimulatedTheme = Mode::Dark;
+        SendMessageW(window, WM_SETTINGCHANGE, 0,
+                     reinterpret_cast<LPARAM>(L"Environment"));
+        assert(Access::themeMode(view) == Mode::Light);
+        assert(!GetUpdateRect(window, nullptr, FALSE));
+
+        // ImmersiveColorSet switches visible popup immediately to dark mode.
+        SendMessageW(window, WM_SETTINGCHANGE, 0,
+                     reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
+        assert(Access::themeMode(view) == Mode::Dark);
+        assert(GetUpdateRect(window, nullptr, FALSE));
+        verifySurface(dark);
+
+        // HighContrast setting change switches to system colors.
+        gSimulatedTheme = Mode::HighContrast;
+        SendMessageW(window, WM_SETTINGCHANGE, SPI_SETHIGHCONTRAST, 0);
+        assert(Access::themeMode(view) == Mode::HighContrast);
+        assert(Access::palette(view).background == highContrast.background);
+        assert(GetUpdateRect(window, nullptr, FALSE));
+        verifySurface(highContrast);
+
+        // WM_THEMECHANGED switches back to light mode.
+        gSimulatedTheme = Mode::Light;
+        SendMessageW(window, WM_THEMECHANGED, 0, 0);
+        assert(Access::themeMode(view) == Mode::Light);
+        assert(GetUpdateRect(window, nullptr, FALSE));
+        verifySurface(light);
+
+        // WM_SYSCOLORCHANGE switches to dark mode.
+        gSimulatedTheme = Mode::Dark;
+        SendMessageW(window, WM_SYSCOLORCHANGE, 0, 0);
+        assert(Access::themeMode(view) == Mode::Dark);
+        assert(GetUpdateRect(window, nullptr, FALSE));
+        verifySurface(dark);
+
+        // Theme changed while hidden without messages refreshes on next show().
+        view.hide();
+        gSimulatedTheme = Mode::Light;
+        view.show(reply, nullptr, {160, 160, 161, 180});
+        assert(view.visible());
+        assert(Access::themeMode(view) == Mode::Light);
+        verifySurface(light);
+        view.hide();
+    }
+    assert(SetThreadDpiAwarenessContext(previous));
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1163,6 +1427,7 @@ int main(int argc, char **argv) {
             std::filesystem::create_directories(directory);
         }
         renderTests(factory, directory);
+        themeTests(factory, directory);
         horizontalLayoutTests(factory, directory);
         windowTests();
         horizontalWindowTests();

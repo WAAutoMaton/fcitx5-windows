@@ -12,11 +12,14 @@ struct CandidateWindowTestAccess {
         return view.target_ != nullptr || view.dcTarget_ != nullptr;
     }
     static void useDc(CandidateWindow &view) { view.useDcTarget_ = true; }
+    static CandidateWindow::Palette palette(const CandidateWindow &view) {
+        return view.palette_;
+    }
 };
 } // namespace fcitx
 
 namespace {
-bool candidatePixels(HWND window) {
+bool candidatePixels(HWND window, COLORREF expectedHighlight) {
     RECT client{};
     if (!GetClientRect(window, &client))
         return false;
@@ -25,7 +28,7 @@ bool candidatePixels(HWND window) {
         return false;
     const auto color = GetPixel(dc, client.right - 8, client.bottom / 2);
     ReleaseDC(window, dc);
-    return color == GetSysColor(COLOR_HIGHLIGHT);
+    return color == expectedHighlight;
 }
 
 HRESULT render(const std::wstring &mode, bool appContainer) {
@@ -51,7 +54,9 @@ HRESULT render(const std::wstring &mode, bool appContainer) {
         result = view.visible() &&
                          fcitx::CandidateWindowTestAccess::painted(view) &&
                          candidatePixels(
-                             fcitx::CandidateWindowTestAccess::window(view))
+                             fcitx::CandidateWindowTestAccess::window(view),
+                             fcitx::CandidateWindowTestAccess::palette(view)
+                                 .highlight)
                      ? S_OK
                      : E_FAIL;
     } else {

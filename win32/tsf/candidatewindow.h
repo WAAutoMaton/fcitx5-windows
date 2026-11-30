@@ -11,10 +11,25 @@ namespace fcitx {
 
 class CandidateWindow {
   public:
+    enum class ThemeMode { Light, Dark, HighContrast };
+    struct Palette {
+        COLORREF background = 0;
+        COLORREF border = 0;
+        COLORREF highlight = 0;
+        COLORREF text = 0;
+        COLORREF label = 0;
+        COLORREF comment = 0;
+        COLORREF highlightText = 0;
+        COLORREF highlightLabel = 0;
+        COLORREF highlightComment = 0;
+    };
+
     CandidateWindow() = default;
     CandidateWindow(const CandidateWindow &) = delete;
     CandidateWindow &operator=(const CandidateWindow &) = delete;
     ~CandidateWindow();
+    static ThemeMode detectSystemTheme();
+    static Palette paletteForTheme(ThemeMode mode);
     // anchor is in the owner's logical screen coordinates (TSF GetTextExt).
     void show(const PipeClient::KeyReply &reply, HWND owner, RECT anchor);
     // Keep the current screen anchor while the owner's text layout catches up.
@@ -24,6 +39,7 @@ class CandidateWindow {
 
   private:
     friend struct CandidateWindowTestAccess;
+    using ThemeDetector = ThemeMode (*)();
     struct Text {
         std::wstring value;
         CComPtr<IDWriteTextLayout> layout;
@@ -48,6 +64,8 @@ class CandidateWindow {
     };
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam);
+    static bool isThemeSettingChange(WPARAM wParam, LPARAM lParam);
+    void refreshTheme();
     bool initialize();
     bool createText(Text &text, IDWriteTextFormat *format);
     bool updateRows(const PipeClient::KeyReply &reply);
@@ -77,6 +95,10 @@ class CandidateWindow {
     bool layoutDirty_ = true;
     bool useDcTarget_ = false;
     unsigned paintFailures_ = 0;
+    ThemeDetector themeDetector_ = nullptr;
+    ThemeMode themeMode_ = ThemeMode::Light;
+    Palette palette_{};
+    bool themeDirty_ = true;
     CComPtr<ID2D1Factory> drawingFactory_;
     CComPtr<IDWriteFactory> textFactory_;
     CComPtr<IDWriteTextFormat> textFormat_;

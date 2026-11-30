@@ -44,8 +44,13 @@ Measurement and drawing share the same layouts:
   overflows, comments receive at most 35% of remaining width (or the remaining
   space after a short body in horizontal layout). Per-item axis-aligned clipping
   prevents glyphs from bleeding across adjacent horizontal cells.
-- System colors supply text, background, selection and border, invalidating on
-  theme/color changes. A dedicated Windows 11 dark theme remains pending.
+- DirectWrite rendering provides dedicated light and dark color palettes
+  following Windows system settings (`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`,
+  falling back to `SystemUsesLightTheme` and then light mode), while preserving
+  system `GetSysColor` colors when Windows High Contrast is active. The popup
+  refreshes its palette automatically on `WM_SETTINGCHANGE` (`ImmersiveColorSet`,
+  `HighContrast`, `SPI_SETHIGHCONTRAST`), `WM_THEMECHANGED`, `WM_SYSCOLORCHANGE`,
+  and when reopening from a hidden state.
 
 ## DPI and Lifecycle
 
@@ -131,7 +136,9 @@ and
   - Runs the production draw routine on a software WIC target at 96/120/144/192/
     288 DPI; verifies color emoji vs. monochrome controls, VS15, ellipsis,
     layout reuse, vertical/single-row horizontal layout, horizontal highlight
-    bounds isolation and per-item clip containment.
+    bounds isolation, per-item clip containment, light/dark/high-contrast
+    palettes, and live HWND theme switching on `WM_SETTINGCHANGE`,
+    `WM_THEMECHANGED`, `WM_SYSCOLORCHANGE` and re-show.
   - Injects `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` into HWND-target creation to
     verify software DC fallback pixels, target reuse, resize, DPI changes and
     failure recovery for both vertical and horizontal layouts.
