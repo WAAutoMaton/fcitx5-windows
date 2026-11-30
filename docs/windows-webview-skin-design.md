@@ -172,7 +172,7 @@ sequenceDiagram
 
 ### WinUI 3 设置界面设计（**全局设置 → 皮肤**）
 
-在 `win32/settings/SettingsWindow.*` 的全局设置 `TabView` 中新增**皮肤**标签页（位于**常规**与**快捷键**之间），交互与保存语义同现有全局设置完全一致：
+在 `win32/settings/SettingsWindow.*` 的全局设置 `TabView` 中新增**皮肤**标签页（位于**插件**与**快捷键**之间），交互与保存语义同现有全局设置完全一致：
 
 1. **渲染模式开关区（顶部卡片）**：
    - **候选窗渲染模式**（`ToggleSwitch`）：关闭为**原生 DirectWrite 模式**（默认，极轻量系统原生绘制），开启为**WebView 皮肤模式**（服务端渲染，支持 `fcitx5-macos` / `fcitx5-js` 皮肤）。

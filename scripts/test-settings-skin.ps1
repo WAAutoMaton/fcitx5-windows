@@ -99,6 +99,20 @@ try {
     (Find-Id 'GlobalSettings').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-For { Find-Id 'UiLanguage' } 'Global settings did not open.'
 
+    # Verify global settings tab order: General -> Plugins -> Skins -> Shortcuts -> Developer options
+    $expectedGlobalTabs = @('GeneralOptions', 'PluginOptions', 'SkinOptions', 'ShortcutOptionsTab', 'DeveloperOptions')
+    $tabX = @()
+    foreach ($tabId in $expectedGlobalTabs) {
+        $tabElement = Find-Id $tabId
+        if (!$tabElement) { throw "Missing global settings tab: $tabId" }
+        $tabX += [double]$tabElement.Current.BoundingRectangle.X
+    }
+    for ($i = 1; $i -lt $tabX.Count; ++$i) {
+        if ($tabX[$i] -le $tabX[$i - 1]) {
+            throw "Unexpected global settings tab order: $($expectedGlobalTabs[$i - 1]) (x=$($tabX[$i - 1])) before $($expectedGlobalTabs[$i]) (x=$($tabX[$i]))."
+        }
+    }
+
     (Find-Id 'SkinOptions').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-For { Find-Id 'WebViewRenderMode' } 'Skin tab did not open.'
     Wait-For { (Find-Id 'SkinModeSummary').Current.Name -eq 'Current render mode: DirectWrite' } 'DirectWrite summary missing.'

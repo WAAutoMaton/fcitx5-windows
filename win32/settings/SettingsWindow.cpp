@@ -416,7 +416,7 @@ void SettingsWindow::renderGlobal() {
                            : win32::i18n::mark("settings", "Off")));
     operation.stage("log_status");
     refreshLogStatus();
-    if (globalPanel_.SelectedIndex() == 2)
+    if (globalPanel_.SelectedItem() == pluginTab_)
         refreshPlugins();
     if (globalPanel_.SelectedItem() == skinTab_)
         refreshSkins(true);
@@ -934,25 +934,6 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
       <ComboBox x:Name="CandidateLayout" Grid.Row="1" Grid.Column="1" Width="230" AutomationProperties.AutomationId="CandidateLayout"/>
     </Grid>
     </TabViewItem>
-    <TabViewItem x:Name="DeveloperTab" Header="Developer options" IsClosable="False" AutomationProperties.AutomationId="DeveloperOptions">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12" Margin="0,16,12,0">
-    <Grid ColumnSpacing="20">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="DetailedLoggingLabel" Text="Enable detailed logging" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      <ToggleSwitch x:Name="DetailedLogging" Grid.Column="1" Width="132" AutomationProperties.AutomationId="DetailedLogging"/>
-    </Grid>
-    <TextBlock x:Name="LoggingPrivacy" TextWrapping="Wrap" FontSize="12"/>
-    <TextBlock x:Name="LogFolderLabel" Text="Log folder" FontWeight="SemiBold"/>
-    <TextBlock x:Name="LogDirectory" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="12"/>
-    <TextBlock x:Name="LogStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="LogStatus" AutomationProperties.LiveSetting="Polite"/>
-    <TextBlock x:Name="LogStatistics" TextWrapping="Wrap" AutomationProperties.AutomationId="LogStatistics"/>
-    <Button x:Name="LogFolder" HorizontalAlignment="Left" AutomationProperties.AutomationId="OpenLogFolder">
-      <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8B7;" FontSize="16"/><TextBlock x:Name="OpenLogFolderText"/></StackPanel>
-    </Button>
-    </StackPanel>
-    </ScrollViewer>
-    </TabViewItem>
     <TabViewItem x:Name="PluginTab" Header="Plugins" IsClosable="False" AutomationProperties.AutomationId="PluginOptions">
       <Grid Margin="0,16,0,0" RowSpacing="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -966,11 +947,6 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
         <TextBlock x:Name="PluginStatus" Grid.Row="2" TextWrapping="Wrap" AutomationProperties.AutomationId="PluginStatus" AutomationProperties.LiveSetting="Polite"/>
         <ListView x:Name="Plugins" Grid.Row="3" SelectionMode="None" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="Plugins"/>
       </Grid>
-    </TabViewItem>
-    <TabViewItem x:Name="ShortcutsTab" Header="Shortcuts" IsClosable="False" AutomationProperties.AutomationId="ShortcutOptionsTab">
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="ShortcutOptions" Spacing="8" Margin="0,16,12,0"/>
-      </ScrollViewer>
     </TabViewItem>
 )"
                                          LR"(
@@ -1019,6 +995,30 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
           <ListView x:Name="Skins" Grid.Row="5" SelectionMode="Single" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="Skins"/>
         </Grid>
       </Grid>
+    </TabViewItem>
+    <TabViewItem x:Name="ShortcutsTab" Header="Shortcuts" IsClosable="False" AutomationProperties.AutomationId="ShortcutOptionsTab">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="ShortcutOptions" Spacing="8" Margin="0,16,12,0"/>
+      </ScrollViewer>
+    </TabViewItem>
+    <TabViewItem x:Name="DeveloperTab" Header="Developer options" IsClosable="False" AutomationProperties.AutomationId="DeveloperOptions">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12" Margin="0,16,12,0">
+    <Grid ColumnSpacing="20">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="DetailedLoggingLabel" Text="Enable detailed logging" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      <ToggleSwitch x:Name="DetailedLogging" Grid.Column="1" Width="132" AutomationProperties.AutomationId="DetailedLogging"/>
+    </Grid>
+    <TextBlock x:Name="LoggingPrivacy" TextWrapping="Wrap" FontSize="12"/>
+    <TextBlock x:Name="LogFolderLabel" Text="Log folder" FontWeight="SemiBold"/>
+    <TextBlock x:Name="LogDirectory" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="12"/>
+    <TextBlock x:Name="LogStatus" TextWrapping="Wrap" AutomationProperties.AutomationId="LogStatus" AutomationProperties.LiveSetting="Polite"/>
+    <TextBlock x:Name="LogStatistics" TextWrapping="Wrap" AutomationProperties.AutomationId="LogStatistics"/>
+    <Button x:Name="LogFolder" HorizontalAlignment="Left" AutomationProperties.AutomationId="OpenLogFolder">
+      <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8B7;" FontSize="16"/><TextBlock x:Name="OpenLogFolderText"/></StackPanel>
+    </Button>
+    </StackPanel>
+    </ScrollViewer>
     </TabViewItem>
   </TabView>
   </Grid>
@@ -1248,11 +1248,14 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
             {{"page", "global"},
              {"index", self->globalPanel_.SelectedIndex()}});
         if (self->page_ == PageKind::Global &&
-            self->globalPanel_.SelectedIndex() == 2)
+            self->globalPanel_.SelectedItem() == self->pluginTab_)
             self->refreshPlugins();
         if (self->page_ == PageKind::Global &&
             self->globalPanel_.SelectedItem() == self->skinTab_)
             self->refreshSkins(false);
+        if (self->page_ == PageKind::Global &&
+            self->globalPanel_.SelectedItem() == self->developerTab_)
+            self->refreshLogStatus();
     });
     logFolder_.Click([weak](auto &&, auto &&) {
         if (auto self = weak.lock();
@@ -1336,14 +1339,14 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
                 self->refreshDictionaries();
             }
             if (self->page_ == PageKind::Global && self->globalPanel_ &&
-                self->globalPanel_.SelectedIndex() == 1)
-                self->refreshLogStatus();
-            if (self->page_ == PageKind::Global && self->globalPanel_ &&
-                self->globalPanel_.SelectedIndex() == 2)
+                self->globalPanel_.SelectedItem() == self->pluginTab_)
                 self->refreshPlugins();
             if (self->page_ == PageKind::Global && self->globalPanel_ &&
                 self->globalPanel_.SelectedItem() == self->skinTab_)
                 self->refreshSkins(false);
+            if (self->page_ == PageKind::Global && self->globalPanel_ &&
+                self->globalPanel_.SelectedItem() == self->developerTab_)
+                self->refreshLogStatus();
         }
     });
     timer_.Start();

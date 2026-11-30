@@ -15,7 +15,7 @@ Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale 1.92，覆�
 ```text
 左侧                           右侧
 输入法                         全局设置
-[有序输入法列表]                [常规] [开发者选项] [插件] [快捷键]
+[有序输入法列表]                [常规] [插件] [皮肤] [快捷键] [开发者选项]
                                语言设置    [跟随系统语言 v]
 [+] [删除] [上移] [下移]        候选框布局  [竖排 v]
 [设置图标  全局设置]
@@ -24,11 +24,12 @@ Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale 1.92，覆�
 ```
 
 - 入口为独立导航项（AutomationId `GlobalSettings`），不参与输入法列表编辑或 `Ctrl+Space` 轮换。选中后右侧切换为全局设置面板，隐藏引擎设置与词库页，同时记住上一次选中的输入法页以便返回。
-- 全局页包含四个分页：
+- 全局页包含五个分页：
   - **常规**：UI 语言下拉框（AutomationId `UiLanguage`，选项见下表）与候选框布局下拉框（AutomationId `CandidateLayout`，选项为**竖排** `Vertical`、**横排** `Horizontal`）。
-  - **开发者选项**：详细日志开关与目录统计，见 [日志设计](windows-developer-logging-design.md)。
   - **插件**：只读 addon 状态与个人插件目录入口，见 [插件指南](windows-plugins.md)。
+  - **皮肤**：候选窗渲染模式切换与皮肤管理，见 [WebView 皮肤设计](windows-webview-skin-design.md)。
   - **快捷键**：轮换与直切第 1～5 项快捷键，见 [设置设计](windows-settings-design.md#快捷键录制)。
+  - **开发者选项**：详细日志开关与目录统计，见 [日志设计](windows-developer-logging-design.md)。
 - “跟随系统语言”与字段标签随当前窗口语言翻译；明确语言选项采用固定自称（`简体中文`、`繁體中文`、`English`、`日本語`、`한국어`），方便误选后恢复。
 - 全局页禁用删除/上移/下移；仍可点击添加，保存新输入法后跳转到新页面（添加前同样处理未保存全局草稿）。
 - **重置为默认值**仅重置当前页草稿：全局页恢复 `System` 语言、`Vertical` 候选框布局、关闭详细日志与默认快捷键，点击**应用**后保存。
