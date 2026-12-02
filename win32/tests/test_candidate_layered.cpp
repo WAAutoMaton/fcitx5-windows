@@ -46,6 +46,12 @@ struct TsfCandidateTestAccess {
     static LayeredCandidateWindow &layered(Tsf &tsf) {
         return tsf.layeredCandidates_;
     }
+    static size_t budgetSamples(const Tsf &tsf) {
+        return tsf.renderBudget_.sampleCount();
+    }
+    static bool budgetFallback(const Tsf &tsf) {
+        return tsf.renderBudget_.sessionFallback();
+    }
     static void detach(Tsf &tsf) {
         tsf.detachRenderChannel();
         tsf.initTextEditSink(nullptr);
@@ -401,11 +407,90 @@ void testTsfAsyncWakeupAndFallback() {
     assert(webWindow.visible() && !dwWindow.visible());
     assert(webWindow.presentedRevision() == 9);
 
-    // Case 7: Switching render mode to DirectWrite immediately hides WebView.
-    Reply r10 = r9;
-    r10.revision = 10;
-    r10.activeRenderMode = ipc::CandidateRenderMode::DirectWrite;
-    assert(Access::submit(*tsf, r10));
+    // Case 7: TS_E_NOLAYOUT with interleaved visually identical PollState /
+    // KeyUp replies must preserve expectedRenderRevision_ from the first
+    // snapshot that introduced the visual change (no false budget_timeout).
+    Reply r10Clear;
+    r10Clear.revision = 10;
+    r10Clear.commit = "是";
+    r10Clear.activeRenderMode = ipc::CandidateRenderMode::WebView;
+    r10Clear.skinRevision = 5;
+    assert(Access::submit(*tsf, r10Clear));
+    assert(!webWindow.visible() && !dwWindow.visible());
+
+    store->geometryResult = TS_E_NOLAYOUT;
+    Reply r11 = r9;
+    r11.revision = 11;
+    r11.candidateGeneration = 7;
+    r11.preedit = "f";
+    r11.preeditCursor = 1;
+    r11.candidates = {{"发", "1", ""}, {"法", "2", ""}};
+    assert(Access::submit(*tsf, r11));
+
+    // Renderer finishes frame for revision 11 while layout is still pending,
+    // and visually identical PollState / KeyUp bump revision to 12 and 13.
+    ipc::RenderedFrameMetadata m11 = m1;
+    m11.revision = 11;
+    m11.candidateGeneration = 7;
+    assert(writer.publish(m11, px1.data(), m11.strideBytes));
+
+    Reply r12Poll = r11;
+    r12Poll.revision = 12;
+    assert(Access::submit(*tsf, r12Poll));
+    Reply r13KeyUp = r11;
+    r13KeyUp.revision = 13;
+    assert(Access::submit(*tsf, r13KeyUp));
+
+    // Layout completes -> must immediately present revision 11 without waiting
+    // for a non-existent revision 13 frame or falling back to DirectWrite.
+    store->geometryResult = S_OK;
+    assert(SUCCEEDED(store->notifyLayout()));
+    pump(220);
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(!Access::budgetFallback(*tsf));
+    assert(webWindow.presentedRevision() == 11);
+    assert(Access::budgetSamples(*tsf) == 1);
+
+    // Case 8: While already visible, TS_E_NOLAYOUT + interleaved PollState +
+    // early onRenderFrameReady before layout completes must present once, then
+    // only reposition on layout completion without double-counting the frame or
+    // arming a spurious fallback timer.
+    store->geometryResult = TS_E_NOLAYOUT;
+    Reply r14 = r11;
+    r14.revision = 14;
+    r14.candidateGeneration = 8;
+    r14.preedit = "fa";
+    r14.preeditCursor = 2;
+    r14.candidates = {{"发", "1", ""}, {"发展", "2", ""}};
+    assert(Access::submit(*tsf, r14));
+
+    Reply r15Poll = r14;
+    r15Poll.revision = 15;
+    assert(Access::submit(*tsf, r15Poll));
+
+    ipc::RenderedFrameMetadata m14 = m1;
+    m14.revision = 14;
+    m14.candidateGeneration = 8;
+    assert(writer.publish(m14, px1.data(), m14.strideBytes));
+    pump(30);
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(webWindow.presentedRevision() == 14);
+    assert(Access::budgetSamples(*tsf) == 2);
+
+    store->anchorX = 80;
+    store->geometryResult = S_OK;
+    assert(SUCCEEDED(store->notifyLayout()));
+    pump(220);
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(!Access::budgetFallback(*tsf));
+    assert(webWindow.presentedRevision() == 14);
+    assert(Access::budgetSamples(*tsf) == 2);
+
+    // Case 9: Switching render mode to DirectWrite immediately hides WebView.
+    Reply r16 = r15Poll;
+    r16.revision = 16;
+    r16.activeRenderMode = ipc::CandidateRenderMode::DirectWrite;
+    assert(Access::submit(*tsf, r16));
     assert(!webWindow.visible() && dwWindow.visible());
 
     Access::detach(*tsf);

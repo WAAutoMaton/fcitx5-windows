@@ -91,6 +91,7 @@ class Tsf : public ITfTextInputProcessorEx,
     }
     bool ensureRenderChannel(uint32_t targetDpi);
     uint32_t currentContextDpi() const;
+    bool trackCandidateVisual(const PipeClient::KeyReply &reply);
     void resetRenderVisualState();
     void stopRenderFallbackTimer();
     void detachRenderChannel();
@@ -226,7 +227,6 @@ class Tsf : public ITfTextInputProcessorEx,
         uint64_t contextId = 0;
         uint64_t candidateGeneration = 0;
         uint64_t skinRevision = 0;
-        uint32_t dpi = 0;
         win32::ipc::CandidateLayout layout =
             win32::ipc::CandidateLayout::Vertical;
         bool hasPrev = false;
@@ -239,6 +239,7 @@ class Tsf : public ITfTextInputProcessorEx,
     CandidateVisualKey renderVisualKey_{};
     uint64_t expectedRenderRevision_ = 0;
     bool renderVisualPresented_ = false;
+    uint32_t renderPresentedDpi_ = 0;
     static constexpr UINT kRenderFrameReadyMessage = WM_APP + 15;
     static constexpr UINT_PTR kRenderFallbackTimerId = 2;
     AboutWindow about_;

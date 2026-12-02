@@ -248,11 +248,37 @@ void Tsf::stopRenderFallbackTimer() {
     renderFallbackPending_ = false;
 }
 
+bool Tsf::trackCandidateVisual(const PipeClient::KeyReply &reply) {
+    if (reply.activeRenderMode != win32::ipc::CandidateRenderMode::WebView) {
+        resetRenderVisualState();
+        return false;
+    }
+    CandidateVisualKey visualKey;
+    visualKey.contextId = remoteContextId_;
+    visualKey.candidateGeneration = reply.candidateGeneration;
+    visualKey.skinRevision = reply.skinRevision;
+    visualKey.layout = reply.candidateLayout;
+    visualKey.hasPrev = reply.hasPrev;
+    visualKey.hasNext = reply.hasNext;
+    visualKey.selected = reply.selected;
+    visualKey.candidates = reply.candidates;
+    if (!hasRenderVisualKey_ || renderVisualKey_ != visualKey) {
+        renderVisualKey_ = std::move(visualKey);
+        hasRenderVisualKey_ = true;
+        expectedRenderRevision_ = reply.revision;
+        renderVisualPresented_ = false;
+        renderPresentedDpi_ = 0;
+        return true;
+    }
+    return false;
+}
+
 void Tsf::resetRenderVisualState() {
     hasRenderVisualKey_ = false;
     renderVisualKey_ = {};
     expectedRenderRevision_ = 0;
     renderVisualPresented_ = false;
+    renderPresentedDpi_ = 0;
 }
 
 uint32_t Tsf::currentContextDpi() const {
@@ -321,6 +347,7 @@ void Tsf::detachRenderChannel() {
     stopRenderFallbackTimer();
     renderBudget_.cancelPending();
     renderVisualPresented_ = false;
+    renderPresentedDpi_ = 0;
     if (renderWait_) {
         UnregisterWaitEx(renderWait_, INVALID_HANDLE_VALUE);
         renderWait_ = nullptr;
@@ -393,6 +420,7 @@ bool Tsf::tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
     }
     const auto stats = renderBudget_.completeFrame(GetTickCount64());
     renderVisualPresented_ = true;
+    renderPresentedDpi_ = renderMeta_.dpi;
     if (win32::diagnostic::tsfLogger().enabled()) {
         win32::diagnostic::tsfLogger().event(
             win32::diagnostic::Level::Debug, "render_frame_present",
@@ -460,25 +488,9 @@ void Tsf::presentCandidatesForAnchor(const PipeClient::KeyReply &reply,
         return;
     }
 
-    CandidateVisualKey visualKey;
-    visualKey.contextId = remoteContextId_;
-    visualKey.candidateGeneration = reply.candidateGeneration;
-    visualKey.skinRevision = reply.skinRevision;
-    visualKey.dpi = targetDpi;
-    visualKey.layout = reply.candidateLayout;
-    visualKey.hasPrev = reply.hasPrev;
-    visualKey.hasNext = reply.hasNext;
-    visualKey.selected = reply.selected;
-    visualKey.candidates = reply.candidates;
-
-    const bool visualChanged =
-        !hasRenderVisualKey_ || renderVisualKey_ != visualKey;
-    if (visualChanged) {
-        renderVisualKey_ = std::move(visualKey);
-        hasRenderVisualKey_ = true;
-        expectedRenderRevision_ = reply.revision;
-        renderVisualPresented_ = false;
-    } else if (renderVisualPresented_ && layeredCandidates_.visible()) {
+    const bool visualChanged = trackCandidateVisual(reply);
+    if (!visualChanged && renderVisualPresented_ &&
+        renderPresentedDpi_ == targetDpi && layeredCandidates_.visible()) {
         layeredCandidates_.updateAnchor(owner, logicalAnchor);
         if (candidateElement_)
             candidateElement_->setVisible(layeredCandidates_.visible());
@@ -532,6 +544,10 @@ void Tsf::onRenderFrameReady() {
     }
     const uint32_t targetDpi = LayeredCandidateWindow::monitorDpiForAnchor(
         lastCandidateOwner_, lastCandidateAnchor_);
+    if (renderVisualPresented_ && renderPresentedDpi_ == targetDpi &&
+        layeredCandidates_.visible()) {
+        return;
+    }
     tryPresentWebViewFrame(displayedCandidates_, lastCandidateOwner_,
                            lastCandidateAnchor_, targetDpi);
 }
@@ -725,6 +741,7 @@ void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,
     }
     displayedCandidates_ = reply;
     displayedCandidates_.commit.clear();
+    trackCandidateVisual(reply);
     if (!publishCandidates(context, reply)) {
         stopRenderFallbackTimer();
         renderBudget_.cancelPending();

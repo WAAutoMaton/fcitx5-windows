@@ -738,6 +738,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                 render_.applySettings(
                     candidateRenderMode_, activeSkin_, detailedLogging_,
                     request.type == MessageType::SetGlobalSettings);
+                render_.invalidatePublishedVisual();
                 if (focusedContext_ && contexts_.contains(focusedContext_) &&
                     owners_.contains(focusedContext_)) {
                     auto latest =
@@ -747,9 +748,6 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                     latest.skinRevision = render_.skinRevision();
                     contexts_.at(focusedContext_)
                         ->setLastPublishedReply(latest);
-                    render_.publishCandidateUpdate(owners_.at(focusedContext_),
-                                                   focusedContext_, latest,
-                                                   true);
                 }
             }
         }

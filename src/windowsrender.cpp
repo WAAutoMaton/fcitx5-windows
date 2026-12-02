@@ -458,6 +458,11 @@ void WindowsRenderCoordinator::publishCandidateClear(uint64_t clientId,
     sendCv_.notify_all();
 }
 
+void WindowsRenderCoordinator::invalidatePublishedVisual() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    lastPublishedVisual_.reset();
+}
+
 void WindowsRenderCoordinator::acceptLoop() {
     const auto name = ipc::renderPipeName();
     if (name.empty())

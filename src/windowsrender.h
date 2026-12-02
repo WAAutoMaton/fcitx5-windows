@@ -49,6 +49,7 @@ class WindowsRenderCoordinator {
     void publishCandidateUpdate(uint64_t clientId, uint64_t contextId,
                                 const ipc::KeyReply &reply, bool force = false);
     void publishCandidateClear(uint64_t clientId, uint64_t contextId);
+    void invalidatePublishedVisual();
 
     static bool detectWebView2Runtime();
 
