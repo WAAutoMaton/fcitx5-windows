@@ -9,6 +9,7 @@ generic Windows addon toolchain and are deployed in independent directories.
 param(
     [Parameter(Mandatory)][string]$CorePrefix,
     [Parameter(Mandatory)][string]$Prefix,
+    [ValidateSet('AMD64', 'ARM64')][string]$Architecture = 'AMD64',
     [string]$BuildRoot = '',
     [string]$MSYS2Root = 'C:/msys64',
     [string]$DependencyPrefix = '',
@@ -19,9 +20,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$environment = if ($Architecture -eq 'ARM64') { 'clangarm64' } else { 'clang64' }
 if (!$BuildRoot) { $BuildRoot = "$root/build/plugins" }
-if (!$DependencyPrefix -and (Test-Path -LiteralPath "$root/build/deps/clang64")) {
-    $DependencyPrefix = "$root/build/deps/clang64"
+if (!$DependencyPrefix -and (Test-Path -LiteralPath "$root/build/deps/$environment")) {
+    $DependencyPrefix = "$root/build/deps/$environment"
 }
 foreach ($name in @('CorePrefix', 'Prefix', 'BuildRoot', 'MSYS2Root', 'DependencyPrefix', 'MozcData', 'SkkJisyo')) {
     $value = Get-Variable -Name $name -ValueOnly
@@ -204,10 +206,12 @@ function Resolve-SkkJisyoFile([string]$Root, [string]$ExplicitPath) {
 
 $oldPath = $env:PATH
 $oldRoot = $env:MSYS2_ROOT
+$oldMsystemPrefix = $env:MSYSTEM_PREFIX
 $oldPkgConfig = $env:PKG_CONFIG_PATH
 try {
-    $sysroot = "$MSYS2Root/clang64"
+    $sysroot = "$MSYS2Root/$environment"
     $env:MSYS2_ROOT = $MSYS2Root
+    $env:MSYSTEM_PREFIX = $sysroot
     $env:PKG_CONFIG_PATH = "$DependencyPrefix/lib/pkgconfig;$sysroot/lib/pkgconfig"
     $runtimeDirectories = @("$CorePrefix/bin", "$sysroot/bin")
     if ($DependencyPrefix) { $runtimeDirectories = @("$DependencyPrefix/bin") + $runtimeDirectories }
@@ -230,7 +234,7 @@ try {
                 "-DCMAKE_TOOLCHAIN_FILE=$root/cmake/windows-addon-toolchain.cmake",
                 "-DFCITX5_WINDOWS_SDK=$CorePrefix",
                 "-DWINDOWS_DEPENDENCY_PREFIX=$DependencyPrefix", "-DCMAKE_INSTALL_PREFIX=$hangulPrefix",
-                '-DARCH=AMD64', '-DCMAKE_BUILD_TYPE=Release',
+                "-DARCH=$Architecture", '-DCMAKE_BUILD_TYPE=Release',
                 "-DCMAKE_C_COMPILER=$sysroot/bin/clang.exe",
                 "-DCMAKE_MAKE_PROGRAM=$sysroot/bin/ninja.exe")
             Invoke-PluginCommand 'cmake' @('--build', $hangulDependencyBuild, '-j', "$Jobs")
@@ -264,7 +268,7 @@ try {
                 "-DCMAKE_TOOLCHAIN_FILE=$root/cmake/windows-addon-toolchain.cmake",
                 "-DFCITX5_WINDOWS_SDK=$CorePrefix",
                 "-DWINDOWS_DEPENDENCY_PREFIX=$DependencyPrefix", "-DCMAKE_INSTALL_PREFIX=$skkPrefix",
-                '-DARCH=AMD64', '-DCMAKE_BUILD_TYPE=Release',
+                "-DARCH=$Architecture", '-DCMAKE_BUILD_TYPE=Release',
                 "-DCMAKE_C_COMPILER=$sysroot/bin/clang.exe", "-DCMAKE_CXX_COMPILER=$sysroot/bin/clang++.exe",
                 "-DCMAKE_MAKE_PROGRAM=$sysroot/bin/ninja.exe")
             Invoke-PluginCommand 'cmake' @('--build', $skkDependencyBuild, '-j', "$Jobs")
@@ -281,7 +285,7 @@ try {
             Invoke-PluginCommand 'cmake' @('-S', "$root/cmake/zhuyin-deps", '-B', $dependencyBuild, '-G', 'Ninja',
                 "-DCMAKE_TOOLCHAIN_FILE=$root/cmake/pinyin-toolchain.cmake",
                 "-DWINDOWS_DEPENDENCY_PREFIX=$DependencyPrefix", "-DCMAKE_INSTALL_PREFIX=$zhuyinPrefix",
-                '-DARCH=AMD64', '-DCMAKE_BUILD_TYPE=Release',
+                "-DARCH=$Architecture", '-DCMAKE_BUILD_TYPE=Release',
                 "-DCMAKE_CXX_COMPILER=$sysroot/bin/clang++.exe", "-DCMAKE_MAKE_PROGRAM=$sysroot/bin/ninja.exe")
             Invoke-PluginCommand 'cmake' @('--build', $dependencyBuild, '-j', "$Jobs")
             Invoke-PluginCommand 'cmake' @('--install', $dependencyBuild)
@@ -294,7 +298,7 @@ try {
         Invoke-PluginCommand 'cmake' (@('-S', $plugin.FullName, '-B', $build, '-G', 'Ninja',
             "-DCMAKE_TOOLCHAIN_FILE=$root/cmake/windows-addon-toolchain.cmake",
             "-DFCITX5_WINDOWS_SDK=$CorePrefix", "-DWINDOWS_DEPENDENCY_PREFIX=$pluginDependencies",
-            '-DARCH=AMD64', '-DCMAKE_BUILD_TYPE=Release', '-DENABLE_TEST=OFF',
+            "-DARCH=$Architecture", '-DCMAKE_BUILD_TYPE=Release', '-DENABLE_TEST=OFF',
             "-DCMAKE_INSTALL_PREFIX=$stage", '-DCMAKE_INSTALL_LIBDIR=lib',
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$build/bin", "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$build/bin",
             "-DCMAKE_C_COMPILER=$sysroot/bin/clang.exe", "-DCMAKE_CXX_COMPILER=$sysroot/bin/clang++.exe",
@@ -410,5 +414,6 @@ try {
 } finally {
     $env:PATH = $oldPath
     $env:MSYS2_ROOT = $oldRoot
+    $env:MSYSTEM_PREFIX = $oldMsystemPrefix
     $env:PKG_CONFIG_PATH = $oldPkgConfig
 }

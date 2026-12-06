@@ -4,6 +4,26 @@
 #ifndef BundleRuntimes
   #define BundleRuntimes 1
 #endif
+#ifndef IsArm64
+  #define IsArm64 0
+#endif
+#if Int(IsArm64)
+  #define SetupArchitecture "x86"
+  #define AllowedArchitectures "arm64"
+  #define InstallIn64BitMode "arm64"
+  #define MinimumWindowsVersion "10.0.22000"
+  #define UninstallIcon "tsf\fcitx5-arm64.dll"
+  #define VCRedistFile "vc_redist.arm64.exe"
+  #define WindowsAppRuntimeFile "WindowsAppRuntimeInstall-arm64.exe"
+#else
+  #define SetupArchitecture "x64"
+  #define AllowedArchitectures "x64os"
+  #define InstallIn64BitMode "x64os"
+  #define MinimumWindowsVersion "10.0.17763"
+  #define UninstallIcon "tsf\fcitx5-x86_64.dll"
+  #define VCRedistFile "vc_redist.x64.exe"
+  #define WindowsAppRuntimeFile "WindowsAppRuntimeInstall-x64.exe"
+#endif
 #if Int(BundleRuntimes)
   #ifndef Dependencies
     #error Dependencies is required
@@ -16,7 +36,11 @@
   #define PackageVersion "0.1.0.0"
 #endif
 #ifndef PackageName
-  #define PackageName "Fcitx5-0.1.0-x64-setup"
+  #if Int(IsArm64)
+    #define PackageName "Fcitx5-0.1.0-arm64-setup"
+  #else
+    #define PackageName "Fcitx5-0.1.0-x64-setup"
+  #endif
 #endif
 #ifndef RebootUpgrade
   #define RebootUpgrade 1
@@ -36,10 +60,10 @@ AppPublisher=Fcitx5 Windows contributors
 AppPublisherURL=https://github.com/fcitx/fcitx5
 DefaultDirName={autopf}\Fcitx5
 DefaultGroupName=Fcitx5
-SetupArchitecture=x64
-ArchitecturesAllowed=x64os
-ArchitecturesInstallIn64BitMode=x64os
-MinVersion=10.0.17763
+SetupArchitecture={#SetupArchitecture}
+ArchitecturesAllowed={#AllowedArchitectures}
+ArchitecturesInstallIn64BitMode={#InstallIn64BitMode}
+MinVersion={#MinimumWindowsVersion}
 PrivilegesRequired=admin
 CloseApplications=no
 RestartApplications=no
@@ -51,7 +75,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 LicenseFile={#Prefix}\licenses\Fcitx5-Windows-LICENSE.txt
-UninstallDisplayIcon={app}\tsf\fcitx5-x86_64.dll
+UninstallDisplayIcon={app}\{#UninstallIcon}
 SetupLogging=yes
 VersionInfoVersion={#PackageVersion}
 Uninstallable=NormalInstall
@@ -71,9 +95,9 @@ Source: "{#Prefix}\setup\Fcitx5Upgrade.exe"; DestDir: "{app}\setup\maintenance-h
 Source: "{#RuntimeManifest}"; DestDir: "{app}\setup"; DestName: "runtime-manifest.json"; Flags: ignoreversion uninsrestartdelete; Check: NormalInstall
 #include RuntimeFiles
 #if Int(BundleRuntimes)
-Source: "{#Dependencies}\vc_redist.x64.exe"; Flags: dontcopy
-Source: "{#Dependencies}\vc_redist.x64.exe"; DestDir: "{code:DependenciesDestination}"; Flags: ignoreversion; Check: CopyUpgradeDependencies
-Source: "{#Dependencies}\WindowsAppRuntimeInstall-x64.exe"; DestDir: "{code:DependenciesDestination}"; Flags: ignoreversion uninsrestartdelete; Check: CopyRuntimeFiles
+Source: "{#Dependencies}\{#VCRedistFile}"; Flags: dontcopy
+Source: "{#Dependencies}\{#VCRedistFile}"; DestDir: "{code:DependenciesDestination}"; Flags: ignoreversion; Check: CopyUpgradeDependencies
+Source: "{#Dependencies}\{#WindowsAppRuntimeFile}"; DestDir: "{code:DependenciesDestination}"; Flags: ignoreversion uninsrestartdelete; Check: CopyRuntimeFiles
 #endif
 
 [Icons]
@@ -92,6 +116,7 @@ const
   UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{0D07698A-591B-44B4-940F-BBD38AA62F0E}_is1';
 var
   Helper: String;
+  InstalledHelper: String;
   Maintenance: Boolean;
   Registered: Boolean;
   Configured: Boolean;
@@ -100,17 +125,25 @@ var
   Pending: Boolean;
   HelperMode: Boolean;
   ModeKnown: Boolean;
+  ExistingInstalled: Boolean;
   StageUpgrade: Boolean;
   StageOwned: Boolean;
   StageSealed: Boolean;
   StageSealAttempted: Boolean;
   StageSealError: Integer;
+  LastHelperError: Integer;
+  PostInstallError: Integer;
 
 procedure DetectMode;
+var
+  StateText: AnsiString;
 begin
   if not ModeKnown then begin
+    ExistingInstalled := LoadStringFromFile(ExpandConstant('{app}\setup\install-state'), StateText) and
+      (Trim(String(StateText)) = 'installed');
     StageUpgrade := ({#RebootUpgrade} <> 0) and
-      FileExists(ExpandConstant('{app}\setup\managed-install'));
+      FileExists(ExpandConstant('{app}\setup\managed-install')) and
+      ExistingInstalled;
     ModeKnown := True;
   end;
 end;
@@ -175,8 +208,10 @@ var
   Code: Integer;
 begin
   Code := RunHelper(Command, OriginalUser);
-  if Code <> 0 then
+  if Code <> 0 then begin
+    LastHelperError := Code;
     RaiseException(Format('Fcitx5 %s failed (%d). See the setup and installer-helper logs.', [Command, Code]));
+  end;
 end;
 
 procedure ResumeInstallation;
@@ -185,7 +220,8 @@ begin
     RunHelper('clear-maintenance', False);
     Maintenance := False;
   end;
-  if Paused and not MachineOnly then begin
+  if Paused and not MachineOnly and FileExists(InstalledHelper) then begin
+    Helper := InstalledHelper;
     RunHelper('resume-user', True);
     Paused := False;
   end;
@@ -215,26 +251,30 @@ begin
       Result := Format('Cannot prepare the Fcitx5 upgrade (%d). The current version has not been replaced. See the setup and installer-helper logs, or run the maintenance helper query-upgrade command for the current state.', [Code]);
     exit;
   end;
-  Helper := ExpandConstant('{app}\setup\Fcitx5SetupHelper.exe');
+  InstalledHelper := ExpandConstant('{app}\setup\Fcitx5SetupHelper.exe');
   if FileExists(ExpandConstant('{app}\setup\maintenance-host\Fcitx5Upgrade.exe')) then
-    Helper := ExpandConstant('{app}\setup\maintenance-host\Fcitx5Upgrade.exe');
-  if FileExists(Helper) then begin
-    Code := RunHelper('preflight-machine', False);
-    if Code <> 0 then begin
-      NeedsRestart := Code = 3010;
-      Result := Format('Cannot install Fcitx5 (%d). Check for conflicting registration, a pending upgrade/recovery, or files pending restart deletion.', [Code]);
-      exit;
-    end;
+    InstalledHelper := ExpandConstant('{app}\setup\maintenance-host\Fcitx5Upgrade.exe');
+  ExtractTemporaryFile('Fcitx5Upgrade.exe');
+  Helper := ExpandConstant('{tmp}\Fcitx5Upgrade.exe');
+  Code := RunHelper('preflight-machine', False);
+  if Code <> 0 then begin
+    NeedsRestart := Code = 3010;
+    Result := Format('Cannot install Fcitx5 (%d). Check for conflicting registration, a pending upgrade/recovery, or files pending restart deletion.', [Code]);
+    exit;
   end;
   if FileExists(ExpandConstant('{app}\setup\managed-install')) then begin
-    if not MachineOnly then begin
+    if (not MachineOnly) and FileExists(InstalledHelper) then begin
+      Helper := InstalledHelper;
       Code := RunHelper('pause-user', True);
-      if Code <> 0 then begin
+      if Code = 0 then
+        Paused := True
+      else if ExistingInstalled then begin
         Result := Format('Cannot stop the existing Fcitx5 services (%d).', [Code]);
         exit;
-      end;
-      Paused := True;
+      end else
+        Log(Format('Ignoring pause-user failure (%d) while recovering an incomplete installation.', [Code]));
     end;
+    Helper := ExpandConstant('{tmp}\Fcitx5Upgrade.exe');
     Code := RunHelper('set-maintenance', False);
     Maintenance := Code = 0;
     if Code = 0 then begin
@@ -248,8 +288,8 @@ begin
     end;
   end;
 #if Int(BundleRuntimes)
-  ExtractTemporaryFile('vc_redist.x64.exe');
-  if not Exec(ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart',
+  ExtractTemporaryFile('{#VCRedistFile}');
+  if not Exec(ExpandConstant('{tmp}\{#VCRedistFile}'), '/install /quiet /norestart',
       '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;
   if (Code <> 0) and (Code <> 3010) and (Code <> 1638) then begin
     ResumeInstallation;
@@ -260,36 +300,43 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-#if Int(BundleRuntimes)
 var
+  RollbackCode, UnregisterCode, PendingCode: Integer;
+#if Int(BundleRuntimes)
   Code: Integer;
 #endif
 begin
   if CurStep = ssPostInstall then begin
     if StageUpgrade then
       exit;
+    LastHelperError := 0;
+    PostInstallError := 0;
     Helper := ExpandConstant('{app}\setup\Fcitx5SetupHelper.exe');
     try
-      RequireHelper('register-machine', False);
-      Registered := True;
-      RequireHelper('clear-maintenance', False);
-      Maintenance := True;
-#if Int(BundleRuntimes)
-      if not Exec(ExpandConstant('{app}\setup\WindowsAppRuntimeInstall-x64.exe'), '--quiet',
-          '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;
-      { A newer shared runtime is acceptable only when the user bootstrap probe succeeds. }
-      if (Code <> 0) and (Code <> Integer($80073D06)) then
-        RaiseException(Format('Windows App Runtime installation failed (%d).', [Code]));
-#endif
-      if not MachineOnly then begin
-        Configured := True;
-        RequireHelper('configure-user', True);
-      end;
+      { Record uninstall routing before runtime and user setup so Start Menu and
+        Settings uninstall entries stay functional even if post-install fails. }
       RegWriteStringValue(HKLM64, InstallerKey, 'NativeUninstaller', ExpandConstant('{uninstallexe}'));
       RegWriteStringValue(HKLM64, UninstallKey, 'UninstallString',
         AddQuotes(ExpandConstant('{app}\setup\maintenance-host\Fcitx5Upgrade.exe')) + ' uninstall --prefix ' + AddQuotes(ExpandConstant('{app}')));
       RegWriteStringValue(HKLM64, UninstallKey, 'QuietUninstallString',
         AddQuotes(ExpandConstant('{app}\setup\maintenance-host\Fcitx5Upgrade.exe')) + ' uninstall --silent --prefix ' + AddQuotes(ExpandConstant('{app}')));
+      RequireHelper('register-machine', False);
+      Registered := True;
+      RequireHelper('clear-maintenance', False);
+      Maintenance := True;
+#if Int(BundleRuntimes)
+      if not Exec(ExpandConstant('{app}\setup\{#WindowsAppRuntimeFile}'), '--quiet',
+          '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;
+      { A newer shared runtime is acceptable only when the user bootstrap probe succeeds. }
+      if (Code <> 0) and (Code <> Integer($80073D06)) then begin
+        LastHelperError := Code;
+        RaiseException(Format('Windows App Runtime installation failed (%d).', [Code]));
+      end;
+#endif
+      if not MachineOnly then begin
+        Configured := True;
+        RequireHelper('configure-user', True);
+      end;
       if not MachineOnly then begin
         if WizardIsTaskSelected('loginstart') then
           RequireHelper('enable-login-start', True)
@@ -303,10 +350,29 @@ begin
       else
         WizardForm.FinishedLabel.Caption := 'Fcitx5 is installed and enabled for your account.';
     except
-      if Configured then RunHelper('rollback-user', True);
-      if Registered then RunHelper('unregister-machine', False);
-      RunHelper('mark-pending', False);
+      PostInstallError := LastHelperError;
+      if PostInstallError = 0 then PostInstallError := 1;
+      RollbackCode := 0;
+      UnregisterCode := 0;
+      PendingCode := 0;
+      if Configured then begin
+        RollbackCode := RunHelper('rollback-user', True);
+        if RollbackCode <> 0 then
+          Log(Format('User rollback failed (%d); preserving machine TSF registration for recovery.', [RollbackCode]));
+      end;
+      { Do not leave an enabled user TIP pointing at an unregistered COM server
+        when rollback itself failed. Keep the machine registration and mark
+        the installation pending so the next run enters managed recovery. }
+      if Registered and (RollbackCode = 0) then begin
+        UnregisterCode := RunHelper('unregister-machine', False);
+        if UnregisterCode <> 0 then
+          Log(Format('Machine TSF rollback failed (%d); preserving pending installation state.', [UnregisterCode]));
+      end;
+      PendingCode := RunHelper('mark-pending', False);
+      if PendingCode <> 0 then
+        Log(Format('Could not mark failed installation pending (%d).', [PendingCode]));
       Maintenance := False;
+      Paused := False;
       RaiseException(GetExceptionMessage);
     end;
   end;
@@ -372,7 +438,9 @@ begin
   else if StageSealAttempted then begin
     Result := StageSealError;
     if Result = 0 then Result := 1;
-  end else
+  end else if PostInstallError <> 0 then
+    Result := PostInstallError
+  else
     Result := 0;
 end;
 

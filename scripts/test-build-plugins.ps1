@@ -256,6 +256,27 @@ pathlib.Path(args.output).write_text(
     $testState.FailBuild = $true
     Assert-Failure { & $entry -CorePrefix $sdk -Prefix $prefix -BuildRoot $buildRoot -MSYS2Root $msys2 } 'cmake failed (9)'
     $testState.FailBuild = $false
+    New-Item -ItemType Directory -Force "$msys2/clangarm64/share/rime-data",
+        "$msys2/clangarm64/share/opencc", "$msys2/clangarm64/bin" | Out-Null
+    [IO.File]::WriteAllText("$msys2/clangarm64/share/rime-data/default.yaml", 'arm64 rime fixture')
+    [IO.File]::WriteAllText("$msys2/clangarm64/share/opencc/t2s.json", 'arm64 opencc fixture')
+    foreach ($name in @('glib2', 'db')) {
+        New-Item -ItemType Directory -Force "$msys2/clangarm64/share/licenses/$name" | Out-Null
+        [IO.File]::WriteAllText("$msys2/clangarm64/share/licenses/$name/COPYING", 'arm64 fixture license')
+    }
+    $arm64Prefix = "$temporary/runtime-arm64"
+    $arm64Build = "$temporary/build-arm64"
+    $callsBeforeArm64 = $testState.Calls.Count
+    & $entry -CorePrefix $sdk -Prefix $arm64Prefix -Architecture ARM64 -BuildRoot $arm64Build -MSYS2Root $msys2 | Out-Null
+    $arm64Calls = @($testState.Calls[$callsBeforeArm64..($testState.Calls.Count - 1)])
+    $arm64Configure = @($arm64Calls | Where-Object { $_ -contains '-DARCH=ARM64' -and ($_ -join ' ') -like '*clangarm64/bin/clang++.exe*' })
+    if ($arm64Configure.Count -lt 5) {
+        throw "ARM64 plugin build did not pass -DARCH=ARM64 and clangarm64 compiler (got $($arm64Configure.Count))."
+    }
+    if (!(Test-Path -LiteralPath "$arm64Prefix/plugins/fcitx5-rime/share/rime-data/opencc/t2s.json") -or
+        !(Test-Path -LiteralPath "$arm64Prefix/plugins/fcitx5-zhuyin/bin/libzhuyin.dll")) {
+        throw 'ARM64 plugin build did not stage Rime and Zhuyin outputs.'
+    }
     New-Item -ItemType Directory -Force "$temporary/plugins/uninitialized" | Out-Null
     Assert-Failure { & $entry -CorePrefix $sdk -Prefix $prefix -BuildRoot $buildRoot -MSYS2Root $msys2 } 'Plugin is not initialized'
     $environmentAfter = @(Get-ChildItem Env: | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" })
