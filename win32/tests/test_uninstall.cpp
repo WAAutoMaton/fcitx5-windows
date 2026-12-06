@@ -1,4 +1,5 @@
 #include "../dll/register.h"
+#include "../setup/architecture.h"
 #include "../dll/util.h"
 #include "../ipc/service.h"
 #include "../setup/log.h"
@@ -22,6 +23,7 @@ unsigned errors = 0, information = 0, restores = 0;
 unsigned x86Registrations = 0;
 DWORD x86Result = 0;
 bool foreignX86 = false;
+bool omitNativeUninstaller = false;
 HRESULT registerResult = S_OK;
 std::vector<bool> x86Actions;
 std::map<HANDLE, DWORD> exitCodes;
@@ -51,6 +53,10 @@ LSTATUS WINAPI mockRegGetValueW(HKEY, LPCWSTR key, LPCWSTR name, DWORD flags,
         return ERROR_FILE_NOT_FOUND;
     }
     assert(std::wstring_view(key) == fcitx::win32::ipc::kInstallerKey);
+    if (omitNativeUninstaller &&
+        std::wstring_view(name) == L"NativeUninstaller") {
+        return ERROR_FILE_NOT_FOUND;
+    }
     const auto value = std::wstring_view(name) == L"InstallRoot"
                            ? root.wstring()
                            : (root / "unins000.exe").wstring();
@@ -81,7 +87,7 @@ HRESULT WINAPI mockRegister() {
     return registerResult;
 }
 HMODULE WINAPI mockLoadLibraryExW(LPCWSTR path, HANDLE, DWORD) {
-    assert(fs::path(path) == root / "tsf" / "fcitx5-x86_64.dll");
+    assert(fs::path(path) == root / fs::path(fcitx::setup::kNativeTsfDllWide));
     return reinterpret_cast<HMODULE>(1);
 }
 FARPROC WINAPI mockGetProcAddress(HMODULE, LPCSTR name) {
@@ -101,7 +107,8 @@ DWORD WINAPI mockRmRegisterResources(DWORD, UINT count, LPCWSTR files[], UINT,
     const bool dual = fs::exists(root / "tsf/x86/fcitx5-x86.dll");
     assert(count == (dual ? 2u : 1u));
     for (UINT index = 0; index < count; ++index)
-        assert(fs::path(files[index]) == root / "tsf/fcitx5-x86_64.dll" ||
+        assert(fs::path(files[index]) ==
+                   root / fs::path(fcitx::setup::kNativeTsfDllWide) ||
                fs::path(files[index]) == root / "tsf/x86/fcitx5-x86.dll");
     return ERROR_SUCCESS;
 }
@@ -235,7 +242,8 @@ int main() {
            (L"fcitx5-uninstall-test-" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(root / "setup");
     fs::create_directories(root / "tsf");
-    std::ofstream(root / "tsf" / "fcitx5-x86_64.dll") << "fixture";
+    std::ofstream(root / fs::path(fcitx::setup::kNativeTsfDllWide))
+        << "fixture";
     const auto run = [](bool elevated, bool silent, DWORD result, bool inUse) {
         admin = elevated;
         locked = inUse;
@@ -303,6 +311,15 @@ int main() {
     x86Actions.clear();
     assert(registration(root, false) == 0);
     assert((x86Actions == std::vector<bool>{false}));
+    // Missing NativeUninstaller falls back to unins000.exe if present and fails
+    // before mutating TSF registration if no uninstaller binary exists.
+    omitNativeUninstaller = true;
+    assert(run(true, true, 0, false) == ERROR_INVALID_DATA);
+    assert(!registrations && !nativeCalls);
+    std::ofstream(root / "unins000.exe") << "fixture";
+    assert(run(true, true, 0, false) == ERROR_SUCCESS);
+    assert(registrations == 1 && nativeCalls == 1);
+    omitNativeUninstaller = false;
     fs::remove_all(root);
     std::cout << "Uninstall reboot results, elevation, helper mode, silence "
                  "and failures passed.\n";
