@@ -247,9 +247,7 @@ DWORD configureUser(const std::filesystem::path &root) {
         const auto *previous = defaultProfile(before);
         if (previous) {
             backup.previous = *previous;
-        }
-        for (const auto &profile : before) {
-            if (isFcitx(profile) && !(profile.flags & kDisabledProfile)) {
+            if (isFcitx(*previous)) {
                 backup.enabled = 1;
             }
         }
@@ -264,6 +262,60 @@ DWORD configureUser(const std::filesystem::path &root) {
     } else {
         logMessage("Read existing user profile backup");
         readBackup();
+    }
+    // Start Core and wait for IPC readiness before activating the TIP so TSF
+    // desktop hosts do not race with cold Core startup for the control mutex.
+    const auto identity = ipc::serviceIdentity();
+    logMessage("configureUser Core restart begin");
+    {
+        ipc::ServiceController controller(
+            root / L"bin" / L"Fcitx5.exe", identity,
+            [](std::string_view message) { logMessage(message); });
+        controller.restart();
+    }
+    logMessage("configureUser Core restart complete; waiting for GetSettings");
+    const auto coreRunning = [&identity]() -> bool {
+        ipc::ServiceHandle owner(
+            OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE,
+                       (L"Local\\" + identity + L"-Core-owner").c_str()));
+        if (!owner.get()) {
+            return false;
+        }
+        const auto wait = WaitForSingleObject(owner.get(), 0);
+        if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {
+            ReleaseMutex(owner.get());
+            return false;
+        }
+        return wait == WAIT_TIMEOUT;
+    };
+    bool ready = false;
+    const auto readyStart = GetTickCount64();
+    const auto readyDeadline = readyStart + 180000;
+    for (;;) {
+        PipeClient pipe;
+        if (pipe.connect()) {
+            ipc::SettingsReply settings;
+            if (pipe.getSettings(settings) &&
+                settings.error == ipc::SettingsError::None) {
+                logStep("configureUser Core GetSettings ready", ERROR_SUCCESS);
+                ready = true;
+                break;
+            }
+        }
+        if (!coreRunning()) {
+            logStep("configureUser Core exited before GetSettings ready",
+                    ERROR_SERVICE_NOT_ACTIVE);
+            return ERROR_SERVICE_NOT_ACTIVE;
+        }
+        if (GetTickCount64() >= readyDeadline) {
+            break;
+        }
+        Sleep(200);
+    }
+    if (!ready) {
+        logStep("configureUser Core GetSettings timeout",
+                ERROR_SERVICE_REQUEST_TIMEOUT);
+        return ERROR_SERVICE_REQUEST_TIMEOUT;
     }
     const auto tip = fcitxProfile();
     const auto id = profileId(tip);
@@ -284,25 +336,7 @@ DWORD configureUser(const std::filesystem::path &root) {
             return activated;
         }
     }
-    logMessage("configureUser Core restart begin");
-    ipc::ServiceController controller(root / L"bin" / L"Fcitx5.exe");
-    controller.restart();
-    logMessage("configureUser Core restart complete; waiting for GetSettings");
-    for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        PipeClient pipe;
-        if (pipe.connect()) {
-            ipc::SettingsReply settings;
-            if (pipe.getSettings(settings) &&
-                settings.error == ipc::SettingsError::None) {
-                logStep("configureUser Core GetSettings ready", ERROR_SUCCESS);
-                return ERROR_SUCCESS;
-            }
-        }
-        Sleep(100);
-    }
-    logStep("configureUser Core GetSettings timeout",
-            ERROR_SERVICE_REQUEST_TIMEOUT);
-    return ERROR_SERVICE_REQUEST_TIMEOUT;
+    return ERROR_SUCCESS;
 }
 
 DWORD removeUser(const std::filesystem::path &root, bool rollback) {
@@ -310,32 +344,72 @@ DWORD removeUser(const std::filesystem::path &root, bool rollback) {
                         : "removeUser uninstall begin");
     InputApi api;
     const auto before = api.profiles();
+    logStep("removeUser EnumEnabledLayoutOrTip count", before.size());
     UserBackup backup;
     const auto saved = std::filesystem::exists(backupPath());
+    logStep("removeUser profile backup exists", saved);
     if (saved) {
+        logMessage("removeUser profile backup read begin");
         backup = readBackup();
+        logMessage("removeUser profile backup read complete");
     }
     const auto *current = defaultProfile(before);
+    logStep("removeUser current default is Fcitx5", current && isFcitx(*current));
     if (current && isFcitx(*current)) {
         const auto *replacement = restoreProfile(before, backup.previous);
-        if (!replacement ||
-            !api.setDefault(profileId(*replacement).c_str(), 0)) {
+        if (!replacement) {
+            logStep("removeUser replacement profile", ERROR_NOT_FOUND);
+            return ERROR_INSTALL_FAILURE;
+        }
+        const auto setDefault =
+            api.setDefault(profileId(*replacement).c_str(), 0);
+        logStep("removeUser SetDefaultLayoutOrTip BOOL", setDefault);
+        if (!setDefault) {
             return ERROR_INSTALL_FAILURE;
         }
         const auto result = activate(*replacement);
+        logStep("removeUser activate replacement", result);
         if (result) {
             return result;
         }
     }
-    if ((!rollback || !backup.enabled) &&
-        !api.install(profileId(fcitxProfile()).c_str(), 1)) {
-        return ERROR_INSTALL_FAILURE;
+    bool fcitxEnabled = false;
+    for (const auto &profile : before) {
+        if (isFcitx(profile) && !(profile.flags & kDisabledProfile)) {
+            fcitxEnabled = true;
+            break;
+        }
     }
-    ipc::ServiceController controller(root / L"bin" / L"Fcitx5.exe");
+    if (!rollback || !backup.enabled) {
+        if (fcitxEnabled) {
+            const auto disabled =
+                api.install(profileId(fcitxProfile()).c_str(), 1);
+            logStep("removeUser disable Fcitx5 profile BOOL", disabled);
+            if (!disabled) {
+                return ERROR_INSTALL_FAILURE;
+            }
+        } else {
+            logMessage("removeUser Fcitx5 profile already disabled or absent");
+        }
+    }
+    logMessage("removeUser ServiceController construction begin");
+    ipc::ServiceController controller(
+        root / L"bin" / L"Fcitx5.exe", ipc::serviceIdentity(),
+        [](std::string_view message) { logMessage(message); });
+    logMessage("removeUser ServiceController stop begin");
     controller.stop();
+    logMessage("removeUser ServiceController stop complete");
     if (rollback && saved) {
-        std::filesystem::remove(backupPath());
+        std::error_code error;
+        const auto removed = std::filesystem::remove(backupPath(), error);
+        logStep("removeUser remove profile backup",
+                error ? static_cast<DWORD>(error.value())
+                      : (removed ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND));
+        if (error) {
+            return static_cast<DWORD>(error.value());
+        }
     }
+    logMessage("removeUser complete");
     return ERROR_SUCCESS;
 }
 
