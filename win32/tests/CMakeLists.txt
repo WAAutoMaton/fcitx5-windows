@@ -166,7 +166,7 @@ endforeach()
 if(TARGET Fcitx5Renderer)
     add_test(NAME test_Fcitx5Renderer_runtime_imports COMMAND powershell.exe -NoProfile
         -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_BINARY_DIR}/check-tsf-runtime.ps1"
-        -DllPath $<TARGET_FILE:Fcitx5Renderer> -Architecture x64)
+        -DllPath $<TARGET_FILE:Fcitx5Renderer> -Architecture ${TSF_ARCH})
 endif()
 
 add_executable(test_tsf_runtime_host test_tsf_runtime_host.cpp ../dll/util.cpp)
