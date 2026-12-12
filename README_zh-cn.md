@@ -1,6 +1,6 @@
 # Fcitx5 Windows
 
-[English](README.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
+[English](README.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
 面向 AMD64 的 Fcitx5 Windows 移植版本（持续开发中）。Core 在独立进程中运行，x64 与 x86 TSF DLL 负责与应用程序集成，WinUI 3 设置程序管理输入法列表和引擎配置。
 
@@ -14,10 +14,10 @@
   - full 扩展：Hangul（韩语）、Mozc（日语）、Rime、SKK（日语）、温州话、注音及 25 张额外码表（含五笔 98、郑码、嘸蝦米、仓颉五代、粤拼码表等）。
   - 多语言键盘候选：按当前 Windows 键盘布局透传按键。
 - **候选窗与皮肤**：
-  - 默认提供不抢焦点的 DirectWrite/Direct2D 候选浮窗，支持彩色字体渲染、软件 DC 回退与 Per-Monitor V2 DPI 定位。
-  - 可选启用服务端 **WebView 皮肤模式**，由单实例 `Fcitx5Renderer.exe`（Microsoft Edge WebView2）离屏渲染，兼容 `fcitx5-macos`（`fcitx5-theme-collection`）与 `fcitx5-js` 皮肤及自定义 CSS；缺少 WebView2 Runtime 或渲染异常时自动回退至 DirectWrite。
-  - 可在**全局设置 → 常规**中切换候选框布局：竖排（默认）或横排。
-  - 支持数字键/空格选词，以及面向现代应用宿主渲染的 TSF 候选 UIElement/Behavior。
+  - 默认启用服务端 **WebView 皮肤模式**（默认皮肤 `win11-fluent`），由单实例 `Fcitx5Renderer.exe`（Microsoft Edge WebView2）离屏渲染，兼容 `fcitx5-macos`（`fcitx5-theme-collection`）与 `fcitx5-js` 皮肤及自定义 CSS；缺少 WebView2 Runtime 或渲染超时/异常时自动回退至 DirectWrite。
+  - 保留不抢焦点的原生 DirectWrite/Direct2D 候选浮窗（可手动切换，也作为自动回退路径），支持跟随系统的自动浅色/深色与高对比度主题、彩色字体渲染、软件 DC 回退与 Per-Monitor V2 DPI 定位。
+  - 可在**全局设置 → 常规**中切换候选框布局：竖排（默认）或单行横排。
+  - 支持数字键、空格或鼠标左键选词，支持悬停高亮、翻页按钮与滚轮翻页，以及面向现代应用宿主渲染的 TSF 候选 UIElement/Behavior。
 - **输入法指示器与状态菜单**：
   - 显示当前输入法图标或简短标签（英文键盘显示 `A`），悬停提示显示输入法名称。
   - 右键菜单顶部展示插件提供的动态状态动作与子菜单（如 Rime 方案选择、中英文标点切换），底部保留设置与服务控制命令。
@@ -69,13 +69,13 @@
 ./scripts/deploy-themes.ps1 -Prefix ./dist/pinyin
 ```
 
-额外插件构建需要 Git LFS、匹配的 `clang64` librime/方案数据包，以及注音依赖的 GLib/Berkeley DB，详见[插件构建说明](docs/build.md#independent-input-method-plugins)。
+额外插件构建需要 Git LFS、匹配的 `clang64` librime/方案数据包、注音依赖的 GLib/Berkeley DB、SKK 依赖的 GLib/`libgee`/`json-glib` 以及 Mozc 依赖的 Python 3，详见[插件构建说明](docs/build.md#independent-input-method-plugins)。
 
 更新已有部署前，请先选择**关闭服务**并关闭加载其 TSF DLL 的应用程序。自定义路径、单独构建与集成验证见[构建选项和部署详情](docs/build.md)。
 
 ## 输入法插件
 
-输入法可作为独立引擎或资源包构建和安装。`fcitx5-chinese-addons` 随 Core 一起构建；`fcitx5-table-extra` 复用 base 的 `table` 引擎提供 25 张码表；`fcitx5-zhuyin` 附带由固定版本 libpinyin 源码构建的 libzhuyin 与编译模型；Rime 随包提供共享方案与 OpenCC 数据。
+输入法可作为独立引擎或资源包构建和安装。`fcitx5-chinese-addons` 随 Core 一起构建；`fcitx5-table-extra` 复用 base 的 `table` 引擎提供 25 张码表；`fcitx5-hangul` 附带由固定版本 libhangul 源码构建的 `libhangul-1.dll` 与汉字/符号词典；`fcitx5-zhuyin` 附带由固定版本 libpinyin 源码构建的 libzhuyin 与编译模型；`fcitx5-skk` 附带由固定版本 libskk 源码构建的 `libskk.dll`、规则定义与 `SKK-JISYO.L`；`fcitx5-mozc` 采用内嵌数据的进程内 `libmozc.dll`；Rime 随包提供共享方案与 OpenCC 数据。
 
 ### 安装与启用
 
@@ -117,8 +117,8 @@
 ### 日常输入与切换
 
 - 使用配置的轮换快捷键（默认 `Ctrl+Space`）或左键点击指示器按已启用列表顺序轮换，自动跳过不可用条目。
-- 默认列表为英文键盘和拼音；可在设置中添加双拼、码表、Rime、温州话、注音或多语言键盘。
-- 使用空格或数字键选词；切换输入法或失去焦点时取消未完成的预编辑。
+- 默认列表为英文键盘和拼音；可在设置中添加双拼、码表、Hangul、Mozc、SKK、Rime、温州话、注音或多语言键盘。
+- 使用空格、数字键或鼠标左键选词（支持悬停高亮、翻页按钮与滚轮翻页）；切换输入法或失去焦点时取消未完成的预编辑。
 - 在**全局设置 → 快捷键**中配置轮换键及第 1～5 项直切键（清空即禁用）。直切按列表原始位置生效，目标不存在或不可用时透传按键。
 - 中英文标点通过指示器状态菜单切换，拼音、双拼及使用标点模块的码表共享同一状态。
 - 选中 Rime 后，可通过状态菜单的方案子菜单切换方案，或按 `F4` 打开候选式方案选单。详见[状态菜单说明](docs/windows-status-menu-design.md)。
@@ -136,10 +136,10 @@
 **全局设置**包含五个分页：
 
 - **常规**：选择 UI 语言（应用后重启服务更新 Core 与 Settings；原生菜单和关于窗口在后台刷新）以及候选框布局（**竖排**或**横排**）。
-- **开发者选项**：即时切换详细日志并打开 `%LOCALAPPDATA%/Fcitx5/logs`。Core 默认持久化引擎日志（默认 `Info`，开启详细日志后为 `Debug`），详细模式同时为 Core、TSF 和 Settings 写入结构化 JSON Lines 日志。日志按 8 MiB 和 UTC 日期自动轮转，保留 7 天并执行 512 MiB 目录配额。详见[开发诊断](docs/windows-developer-logging-design.md)。
 - **插件**：只读查看已发现 addon，并可打开个人插件目录。
-- **皮肤**：切换原生 **DirectWrite** 与 **WebView** 皮肤渲染模式、查看 WebView2 Runtime 与渲染器状态、选择内置或用户皮肤，并可一键打开用户皮肤目录（`%APPDATA%/Fcitx5/skins`）。用户皮肤支持单文件 `.conf`/`.json`/`.css`、皮肤目录及 `.zip` 皮肤包（兼容 `fcitx5-macos` 与 `fcitx5-js`），同名 ID 优先覆盖内置皮肤，渲染器自动拦截所有外网请求。详见[WebView 皮肤设计](docs/windows-webview-skin-design.md)。
+- **皮肤**：切换 **WebView**（默认，内置 `win11-fluent`）与原生 **DirectWrite** 渲染模式、查看 WebView2 Runtime 与渲染器状态、选择内置或用户皮肤，并可一键打开用户皮肤目录（`%APPDATA%/Fcitx5/skins`）。用户皮肤支持单文件 `.conf`/`.json`/`.css`、皮肤目录及 `.zip` 皮肤包（兼容 `fcitx5-macos` 与 `fcitx5-js`），同名 ID 优先覆盖内置皮肤，渲染器自动拦截所有外网请求。详见[WebView 皮肤设计](docs/windows-webview-skin-design.md)。
 - **快捷键**：配置输入法轮换与第 1～5 项直切快捷键。
+- **开发者选项**：即时切换详细日志并打开 `%LOCALAPPDATA%/Fcitx5/logs`。Core 默认持久化引擎日志（默认 `Info`，开启详细日志后为 `Debug`），详细模式同时为 Core、TSF 和 Settings 写入结构化 JSON Lines 日志。日志按 8 MiB 和 UTC 日期自动轮转，保留 7 天并执行 512 MiB 目录配额。详见[开发诊断](docs/windows-developer-logging-design.md)。
 
 ### 词库与特殊环境
 

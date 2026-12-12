@@ -53,35 +53,47 @@ flowchart LR
 为避免通过 Named Pipe 拷贝 MB 级位图造成的内核缓冲开销与 `kMaxPayloadSize` 限制，同时防止非焦点进程跨连接旁路读取当前输入候选画面，帧传输采用**按焦点连接隔离的匿名页文件共享内存（Anonymous File Mapping Section）+ 内核句柄复制**：
 
 - **连接专属只读映射**：
-  - Renderer 通过 `CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, ...)` 为当前活动客户端维护一块包含 **3 个槽位（Triple Buffer）** 的共享内存区与一个自动重置帧就绪 `Event`。三缓冲保证“TSF 正在读取上屏槽 A、最新完成槽 B 待读、Renderer 正在写入槽 C”全程无锁互不阻塞。
-  - 复用 `win32/ipc/pipeidentity.h` 中 `DuplicateHandle` 跨边界分发句柄的模型：Core 对已通过身份校验的焦点连接（含普通桌面、x86 WOW64、UAC linked-token、Sandboxie 及 AppContainer `-input` 连接），以最小权限复制**仅含 `FILE_MAP_READ` 的 Section 句柄**和**仅含 `SYNCHRONIZE` 的帧事件句柄**至目标客户端进程，通过 IPC 下发固定 64 位句柄值。
+  - Core（`WindowsRenderCoordinator::attachChannel`）通过 `CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, ...)` 为当前活动客户端创建并初始化一块包含 **3 个槽位（Triple Buffer，每槽 4 MiB，`kRenderPoolVersion = 2`）** 的共享内存区与一个自动重置帧就绪 `Event`。三缓冲保证“TSF 正在读取上屏槽 A、最新完成槽 B 待读、Renderer 正在写入槽 C”全程无锁互不阻塞。
+  - 复用 `win32/ipc/pipeidentity.h` 中 `DuplicateHandle` 跨边界分发句柄的模型：Core 将可写 Section 句柄（`FILE_MAP_WRITE`）和 `EVENT_MODIFY_STATE | SYNCHRONIZE` 事件句柄复制给单实例 Renderer；对已通过身份校验的焦点连接（含普通桌面、x86 WOW64、Sandboxie 及 AppContainer `-input` 连接），以最小权限复制**仅含 `FILE_MAP_READ` 的 Section 句柄**和**仅含 `SYNCHRONIZE` 的帧事件句柄**至目标客户端进程，通过 IPC 下发固定 64 位句柄值（UAC 提权进程在普通权限 Core 下无法打开 `PROCESS_DUP_HANDLE`，通道附着返回不可用并自动回退本地 DirectWrite）。
   - **安全与隐私属性**：
     1. 客户端（即使为受陷的 AppContainer 进程）仅持有内核层只读映射权限，调用可写 `MapViewOfFile` 会被内核直接拒绝，无法篡改头部破坏服务或其他进程；
     2. 非当前焦点的后台应用进程不会收到活动焦点 `contextId` 的帧写入，失焦时立即停止向旧连接投递像素，杜绝后台进程窥探其他应用的输入候选词。
 
-- **跨架构固定内存布局（`win32/ipc/renderframe.h`）**：
-  所有字段使用显式宽度整数与 `alignas(64)` 对齐，确保 x86 TSF 与 x64 Renderer 二进制布局完全一致：
+- **跨架构固定内存布局（`win32/ipc/renderframe.h`，`kRenderPoolVersion = 2`）**：
+  所有字段使用显式宽度整数与 `alignas(64)` 对齐（固定 512 字节），确保 x86 TSF 与 x64 Renderer 二进制布局完全一致：
 
 ```cpp
 struct alignas(64) SharedFrameSlotHeader {
     std::atomic<uint64_t> sequence; // Seqlock：奇数表示写入中，偶数表示可读稳定帧
     uint64_t contextId;
+    uint64_t revision;              // 单调递增视觉版本号（用于帧匹配与防旧帧回退）
     uint64_t candidateGeneration;
     uint64_t skinRevision;
     uint32_t dpi;
     uint32_t widthPx;               // 裁剪后整图物理像素宽（含外阴影）
     uint32_t heightPx;              // 裁剪后整图物理像素高（含外阴影）
-    uint32_t strideBytes;           // 行跨度（widthPx * 4，64 字节对齐）
+    uint32_t strideBytes;           // 行跨度（widthPx * 4）
     int32_t  contentInsetLeftPx;    // 面板主体相对整图左边缘内缩（扣除阴影/挂件外扩）
     int32_t  contentInsetTopPx;     // 面板主体相对整图上边缘内缩
     int32_t  contentInsetRightPx;
     int32_t  contentInsetBottomPx;
     uint32_t pixelOffsetBytes;      // 槽内像素起始偏移
     uint32_t pixelByteCount;        // 实际有效字节数
+    uint64_t producedTickUs;        // 产出时间戳（微秒）
+    uint32_t hoverSerial;           // 悬停刷新序号
+    uint16_t candidateRectCount;    // 候选项命中矩形数量（最多 32）
+    uint8_t  hitFlags;              // prevEnabled / nextEnabled / hoverSupported
+    uint8_t  hoverTargetKind;       // 当前悬停目标类型
+    int32_t  hoverTargetIndex;      // 当前悬停候选项索引
+    uint32_t reserved0;
+    RenderHitRect prevPageRect;
+    RenderHitRect nextPageRect;
+    RenderHitRect candidateRects[32];
+    uint8_t  reservedPad[104];
 };
 ```
 
-### TSF 端极简上屏（`LayeredBitmapPresenter`）
+### TSF 端极简上屏（`LayeredCandidateWindow`）
 
 现有 DirectWrite 候选窗使用不透明矩形 `ID2D1HwndRenderTarget`，无法呈现 WebView 皮肤的圆角外透明区域、CSS `box-shadow` 半透明阴影及异形装饰挂件。WebView 模式下 TSF 侧采用分层窗口上屏路径：
 
@@ -114,30 +126,30 @@ sequenceDiagram
     participant R as Fcitx5Renderer (STA + D3D11)
     participant W as WebView2 (固定虚拟画布)
     participant G as Direct3D11CaptureFramePool
-    participant T as TSF (LayeredBitmapPresenter)
+    participant T as TSF (LayeredCandidateWindow)
 
-    C->>R: RenderRequest(gen=42, dpi=144, candidates)
-    R->>W: ExecuteScript / PostWebMessage (更新 DOM + 测量包围盒 + 写入第0行像素信标 gen=42)
+    C->>R: RenderRequest(rev, gen=42, dpi=144, candidates)
+    R->>W: PostWebMessage (更新 DOM + 测量包围盒/命中区 + 写入顶部像素信标 rev48/dpi/hover)
     W-->>G: DirectComposition 提交新视觉帧
     G->>R: FrameArrived (ID3D11Texture2D, BGRA8 Premultiplied)
-    R->>R: 读回信标条校验 gen==42 并解析精确 (cropW, cropH, inset)
+    R->>R: 先读回左上 512x32 信标条校验 rev48/CRC16 并匹配 frameLayout
     R->>R: CopySubresourceRegion 仅拷贝有效包围盒至 Staging 并写入共享内存槽
     R->>T: SetEvent(frameReadyEvent)
-    T->>T: 校验 gen==42，UpdateLayeredWindow 上屏
+    T->>T: 校验 contextId/gen/minRevision，UpdateLayeredWindow 上屏
 ```
 
 1. **透明背景与后台防节流初始化**：
    - 启动前设置 `WEBVIEW2_DEFAULT_BACKGROUND_COLOR=00000000`，初始化后调用 `ICoreWebView2Controller2::put_DefaultBackgroundColor({0, 0, 0, 0})` 启用全透明预乘合成。
    - 传入浏览器参数 `--disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion --no-proxy-server --disable-extensions`，防止无可见顶层窗口时 Chromium 将渲染子进程判定为后台隐藏页而降频休眠，消除空闲后首键唤醒卡顿。
 2. **固定虚拟画布免 Resize**：
-   - `ICoreWebView2Controller::put_Bounds` 固定设为按当前最大显示器 DPI 换算的充足画布（如 `1600 × 1000` 物理像素），通过 `put_RasterizationScale(dpi / 96.0)` 对齐目标显示器 DPI。
+   - `ICoreWebView2Controller::put_Bounds` 固定设为 `2560 × 1440` 物理像素上限（`kRenderMaxWidth × kRenderMaxHeight`），通过 `put_RasterizationScale(dpi / 96.0)` 对齐目标显示器 DPI。
    - 日常候选词长短变化仅改变 HTML 内部节点尺寸，**不触发 WebView 视口与底层交换链重建**，彻底规避动态调整 WebView 尺寸带来的白闪和重排延迟。
 3. **像素信标（Pixel Beacon）严格对齐帧与尺寸**：
-   - 异步流式捕获中，JS 测得的包围盒回调与 GPU `FrameArrived` 到达时间独立，若用新尺寸裁剪尚未刷新的旧纹理会导致画面残缺或跳动。
-   - 桥接脚本在画布顶部保留 `y = 0..1` 的离屏元数据条（实际候选容器从 `y = 4` 起渲染），在同一次 `requestAnimationFrame` 提交内将 `{candidateGeneration, cropW, cropH, insetLeft, insetTop, insetRight, insetBottom, crc16}` 以 `image-rendering: pixelated` 无抗锯齿色块绘入 `1×16` Canvas。
-   - `FrameArrived`（基于 Windows 10 1809 / build 17763 原生支持的 `GraphicsCaptureItem::CreateFromVisual`；在支持 API Contract v12+ 的系统上额外设置 `IsBorderRequired(false)` 与 `IsCursorCaptureEnabled(false)`，且因捕获源为进程内离屏 `ContainerVisual` 而非桌面 `HWND`，全版本均不在桌面产生录制黄框）触发后：
-     - 先读取信标像素解析该纹理帧自身携带的 `gen` 与精确 `cropW × cropH`；
-     - 若 `gen` 落后于最新挂起代次则直接丢弃；若匹配则调用 `ID3D11DeviceContext::CopySubresourceRegion` **仅拷贝 `(0, 4, cropW, 4 + cropH)` 有效子矩形**至 CPU 可读 Staging 纹理（常规候选窗仅 80–250 KB），随即写入共享内存槽并唤醒 TSF。
+   - 异步流式捕获中，JS 测得的包围盒/命中区消息（`frameLayout`）与 GPU `FrameArrived` 到达时间独立，若用新尺寸裁剪尚未刷新的旧纹理会导致画面残缺或跳动。
+   - 桥接脚本（`win32/render/web/page/ssr-bridge.ts`）在画布顶部绘制由 12 个 `4×4` CSS 像素不透明色块组成的 `48×4` Canvas 信标（共 36 字节，含 `FSR`/`RSF` 魔数、`revision` 低 48 位、`dpi`、裁剪矩形 `(cropX, cropY, cropW, cropH)`、内缩量、`hoverSerial` 低 8 位与 `CRC16`，见 `win32/ipc/renderbeacon.h`）；候选容器 `#fcitx-ssr-stage` 从 `top: 16px`（`kBeaconStageTopCssPx = 16`）起渲染。
+   - `FrameArrived`（基于 Windows 10 1809 / build 17763 原生支持的 `GraphicsCaptureItem::CreateFromVisual`；在支持 API Contract v12+ 的系统上额外设置 `IsBorderRequired(false)` 与 `IsCursorCaptureEnabled(false)`，且因捕获源为进程内离屏 `ContainerVisual` 而非桌面 `HWND`，全版本均不在桌面产生录制黄框）触发后采用两阶段 GPU 读回：
+     - 先拷贝左上 `512 × 32` 物理像素条解码信标，校验魔数、`CRC16`、`rev48`、`dpi` 及 `hoverSerial`，并与 JS `frameLayout` 上报的命中矩形匹配；
+     - 若落后于最新挂起目标则直接丢弃；若匹配则调用 `ID3D11DeviceContext::CopySubresourceRegion` **仅拷贝信标指定的 `(cropX, cropY, cropW, cropH)` 有效子矩形**至 CPU 可读 Staging 纹理（常规候选窗仅 80–250 KB），随即写入共享内存槽并唤醒 TSF；TSF 端通过 `FramePoolReader::readMatching` 同时校验 `contextId`、`candidateGeneration` 与 `minRevision`。
    - 硬件 D3D11 不可用时自动切换 `D3D_DRIVER_TYPE_WARP`；捕获会话发生设备丢失时重建 D3D11/Composition 管线，恢复期间 TSF 无缝使用内置 DirectWrite 兜底。
 
 ### `fcitx5-macos` 与 `fcitx5-js` 皮肤兼容规范
@@ -157,8 +169,8 @@ sequenceDiagram
    - **候选布局联动**：复用全局设置中的竖排/横排配置调用 `fcitx.setLayout()`；当皮肤显式锁定排版方向或启用特色模式（如卷轴展开）时按皮肤规则渲染。
 4. **网络与文件安全隔离（防隐私泄露）**：
    - `Fcitx5Renderer.exe` 使用独立受控的用户数据目录 `%LOCALAPPDATA%/Fcitx5/webview2-cache`。
-   - 通过 `SetVirtualHostNameToFolderMapping` 将内置前端映射至 `https://app.fcitx.local/`，将当前激活皮肤目录只读映射至 `https://skin.fcitx.local/`（归档包则经 `WebResourceRequested` 内存流只读响应，严格拦截 `..` 路径穿越）。
-   - 注入强制 CSP（`default-src 'none'; style-src 'self' 'unsafe-inline' https://skin.fcitx.local; img-src 'self' data: https://skin.fcitx.local; font-src 'self' data: https://skin.fcitx.local; script-src 'self'`）并在 `WebResourceRequested` 层**拒绝一切外网 HTTP/HTTPS/WebSocket 请求与外部脚本执行**，从根源阻断恶意第三方皮肤通过远程图片/字体 URL 外带用户输入内容。
+   - 所有内置前端（编译内联的 `kWebViewPageHtml` 位于 `https://app.fcitx.local/`）与当前激活皮肤静态资产（`https://skin.fcitx.local/`，无论目录还是 `.zip` 包）统一通过 `WebResourceRequested` 内存流（`SHCreateMemStream`）只读响应，不使用磁盘目录映射，严格拦截 `..` 路径穿越。
+   - 注入强制 CSP（`default-src 'none'; style-src 'self' 'unsafe-inline' https://skin.fcitx.local; img-src 'self' data: https://skin.fcitx.local; font-src 'self' data: https://skin.fcitx.local; script-src 'self' 'unsafe-inline'`，允许内联打包后的 `<script type="module">` 前端入口）并在 `WebResourceRequested` 层**以 `403 Forbidden` 拒绝一切外网 HTTP/HTTPS/WebSocket 请求与外部脚本执行**，从根源阻断恶意第三方皮肤通过远程图片/字体 URL 外带用户输入内容。
 
 ---
 
@@ -177,8 +189,8 @@ sequenceDiagram
 
 1. **渲染模式开关区（顶部卡片）**：
    - **候选窗渲染模式**（`ToggleSwitch`）：开启为**WebView 皮肤模式**（默认，服务端渲染，支持 `fcitx5-macos` / `fcitx5-js` 皮肤），关闭为**原生 DirectWrite 模式**（极轻量系统原生绘制）。
-   - **运行状态提示**：实时展示 WebView2 Runtime 检测结果与渲染进程状态（如：`当前使用：原生 DirectWrite` / `WebView 渲染器已就绪（Runtime 13x.0...）` / `未检测到 Microsoft Edge WebView2 Runtime，已自动回退至 DirectWrite`）。若缺少 WebView2 Runtime，保持开关可切回或给出引导说明而不崩溃。
-2. **皮肤管理区（WebView 模式启用时可交互，DirectWrite 模式下灰显禁用）**：
+   - **运行状态提示**：实时展示 WebView2 Runtime 检测结果与渲染进程状态（就绪 / 运行中 / 未检测到 WebView2 Runtime 并已自动回退至 DirectWrite，或具体错误摘要）。若缺少 WebView2 Runtime，保持开关可切回或给出引导说明而不崩溃。
+2. **皮肤管理区（WebView 模式启用时展示，DirectWrite 模式下折叠隐藏并显示当前模式摘要）**：
    - **当前生效皮肤**：顶部状态栏明确展示 Core/Renderer 当前实际加载生效的皮肤名称、标识、来源（内置 / 用户目录）及状态（正常加载 / 加载失败已回退默认皮肤及具体错误摘要）。
    - **皮肤列表与切换**：`ListView` 列出内置与用户目录中扫描到的全部皮肤（展示皮肤显示名、目录/文件名、作者与亮暗模式标签；格式损坏的皮肤标为不可用并附简短原因）。用户点击条目更新当前草稿选择。
    - **目录与刷新操作**：提供只读的用户皮肤目录路径展示、**打开皮肤文件夹**按钮（目录不存在时自动创建并用资源管理器打开，Core 未运行时亦可本地打开 `%APPDATA%/Fcitx5/skins`）以及**刷新列表**按钮（标签页可见时支持定时轻量同步 `GetSkins`）。
@@ -186,16 +198,16 @@ sequenceDiagram
    - 修改渲染模式开关或选中新皮肤均进入未保存草稿状态；点击底部**应用**后通过 `SetGlobalSettings` 原子保存并即时热切换渲染模式或皮肤（无需重启 Core 或目标应用）；点击**重置为默认值**将草稿恢复为 `WebView` 模式与默认皮肤（`win11-fluent`）；有未应用草稿切换页面时弹出统一的保存/放弃/取消对话框。
    - 所有新增文案接入 `win32/i18n` gettext 翻译目录（覆盖 `zh_CN`、`zh_TW`、`en`、`ja`、`ko`）。
 
-### 配置持久化与 IPC v18 变更
+### 配置持久化与 IPC v18–v19 变更
 
 `win32/ipc/protocol.h` 的修改同步覆盖 Core、TSF DLL、Renderer 与 Settings：
 
 1. **`conf/windows-ui.conf` v4 → v5**：
    - 新增 `CandidateRenderMode=directwrite|webview`（默认值为 `webview`，v1–v4 迁移默认值为 `webview`）与 `ActiveSkin=<skin-id>`（默认值为 `win11-fluent`），与 UI 语言、详细日志、快捷键、候选框布局共享全局设置原子写入与 `revision`。
-2. **协议结构扩展**：
-   - 新增 `enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };`
+2. **协议结构扩展（v18 皮肤/渲染通道 + v19 鼠标悬停与翻页）**：
+   - 新增 `enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };`、`enum class CandidateHoverTarget : uint8_t { None, Candidate, PrevPage, NextPage };`，以及 `CandidateAction::PagePrev = 3`、`PageNext = 4`。
    - `GlobalSettings` 增加 `CandidateRenderMode candidateRenderMode = CandidateRenderMode::WebView;` 与 `std::string activeSkin = "win11-fluent";`。
-   - `KeyReply` 增加当前生效的 `CandidateRenderMode activeRenderMode`（当配置为 `WebView` 但渲染进程不可用或未就绪时，Core/TSF 据此无缝走 `DirectWrite` 回退）与 `uint64_t skinRevision`。
+   - `KeyReply` 增加 `selected`、`hasPrev`、`hasNext`、当前生效的 `CandidateRenderMode activeRenderMode`（当配置为 `WebView` 但渲染进程不可用或未就绪时，Core/TSF 据此无缝走 `DirectWrite` 回退）与 `uint64_t skinRevision`。
    - 新增全局管理消息 `GetSkins` / `SkinsReply`（强制 `contextId = 0`，AppContainer `-input` 入口拒绝访问）：
 
 ```cpp
@@ -224,7 +236,7 @@ struct SkinsReply {
 };
 ```
 
-   - 新增渲染帧通道绑定消息 `AttachRenderChannel` / `RenderChannelReply`（允许桌面管理入口与 AppContainer `-input` 入口对拥有当前焦点的连接请求复制只读 Section 句柄与帧事件句柄，附带配额与频率限制）。
+   - 新增渲染帧通道绑定消息 `AttachRenderChannel` / `RenderChannelReply`（允许桌面管理入口与 AppContainer `-input` 入口对拥有当前焦点的连接请求复制只读 Section 句柄与帧事件句柄，附带配额与频率限制）以及悬停转发消息 `HoverCandidate`（同样开放给 AppContainer `-input` 入口）。
 
 ---
 
@@ -246,21 +258,23 @@ struct SkinsReply {
 
 1. **常驻预热**：切换至 WebView 模式或 Core 启动时（若已配置为 WebView 模式），`Fcitx5Renderer.exe` 在后台异步完成 WebView2 环境初始化、首帧空白预热与 D3D11/WGC 帧池建立，用户首次打字时无需承受数百毫秒的浏览器冷启动。
 2. **滑动窗口预算回退与会话内防闪烁**：TSF 在单次候选会话内按最近 $k = 4$ 帧、目标均帧 $n = 45\text{ ms}$（总预算 $k \times n = 180\text{ ms}$）统计 WebView 渲染耗时。单帧偶发抖动不立即回退，避免候选窗刚弹出时先闪现 DirectWrite 再跳变 WebView；当最近 $k$ 帧总耗时或当前在途帧预计总耗时超过 $180\text{ ms}$ 时，立即切至本地 DirectWrite 并在本次候选会话内锁定（忽略迟到帧），待候选窗隐藏消失后自动重置回 WebView 模式。同时，Core 侧跳过未变化视觉内容的重复推送及只读 `GetGlobalSettings` 的皮肤重载，TSF 在上下文激活与切入 WebView 模式时预绑定渲染通道，消除首帧冷绑定丢帧与无效重绘。
-3. **日志与遥测边界**：开启详细日志时，在结构化 JSON Lines 中仅记录阶段耗时（`render_ipc_us`、`dom_layout_us`、`gpu_readback_us`、`ulw_present_us`）、帧尺寸、DPI、代次跳过计数与回退原因码；遵守 [开发日志设计](windows-developer-logging-design.md)，绝不记录候选词文本、预编辑内容、CSS 原文或用户绝对路径。
+3. **日志与遥测边界**：开启详细日志时，在结构化 JSON Lines 中仅记录元数据：Core 侧 `renderer_status`（`ready`、`skin_revision`）与 TSF 侧 `render_frame_present`（`elapsed_ms`、`window_sum_ms`、`window_count`、`dpi`、`width`、`height`）及 `render_fallback_triggered`（`reason`、`window_sum_ms`、`window_count`、`budget_ms`）；遵守 [开发日志设计](windows-developer-logging-design.md)，绝不记录候选词文本、预编辑内容、CSS 原文或用户绝对路径。
 
-### 验证与基准测试计划
+### 验证与基准测试
 
-1. **免注册单元与协议测试（CTest）**：
-   - `test_protocol`：覆盖 v18 `GlobalSettings`（`v4 → v5` 迁移）、`SkinsReply`、`AttachRenderChannel` 编解码与非法枚举/超长边界拒绝。
-   - `test_renderframe`：覆盖跨架构 `SharedFrameSlotHeader` 静态尺寸/偏移断言、Seqlock 并发读写一致性、越界 `strideBytes`/`pixelByteCount` 防御校验。
+1. **已接入的免注册单元与协议测试（默认 CTest）**：
+   - `test_protocol`：覆盖 v19 `GlobalSettings`（`v1–v4 → v5` 迁移）、`SkinsReply`、`AttachRenderChannel`、`HoverCandidate` 与 `PagePrev`/`PageNext` 编解码及非法枚举/超长边界拒绝。
+   - `test_renderframe`：覆盖跨架构 `SharedFrameSlotHeader`（v2、512 字节）静态尺寸/偏移断言、Seqlock 并发读写一致性、命中区与 `minRevision` 校验、越界 `strideBytes`/`pixelByteCount` 防御校验。
+   - `test_renderbeacon`：覆盖 12×`4×4` 像素信标编解码、`FSR`/`RSF` 魔数与 `CRC16` 篡改检测。
    - `test_skinloader`：覆盖 `fcitx5-macos` 双态/单态皮肤目录、`.zip` 皮肤包、`fcitx5-js` 皮肤解析、损坏配置回退、`..` 路径穿越拦截与外链过滤。
-   - `test_candidate_layered`：注入合成预乘 BGRA 帧（含半透明阴影与 `contentInset`），验证 `LayeredBitmapPresenter` 的锚点对齐、多 DPI 边界翻转、代次过滤及超时自动回退至 DirectWrite。
+   - `test_candidate_layered`：注入合成预乘 BGRA 帧（含半透明阴影、`contentInset` 与命中矩形），验证 `LayeredCandidateWindow` 的锚点对齐、多 DPI 边界翻转、代次/视觉版本号过滤、鼠标悬停/点击/滚轮翻页及滑动窗口超时自动回退至 DirectWrite。
+   - `test_Fcitx5Renderer_runtime_imports`：审计 `Fcitx5Renderer.exe` 静态 CRT 与普通/延迟 PE imports。
 2. **端到端渲染与性能基准工具（`webview_render_bench`）**：
-   - 独立免注册命令行基准程序，拉起真实 `Fcitx5Renderer.exe` 与模拟高频输入流（5 / 10 / 20 / 30 keys/s，覆盖短词、长句、横竖排、200% DPI 及复杂阴影皮肤），采集 1000 次迭代的 `KeyReply` 与端到端上屏延迟分位数（P50 / P95 / P99 / Max）、CPU 占用率与工作集内存，未达标时返回非零退出码阻断回归。
-   - 离线导出渲染结果 PNG 并与预期布局比对透明圆角、外阴影及无截断边缘。
-3. **权限隔离与 Settings UI 自动化**：
-   - 扩展 `appcontainer_probe` 与 `modern_input_probe`：验证真实 AppContainer token 下只读帧 Section 句柄映射正常、尝试 `FILE_MAP_WRITE` 被内核拒绝、失焦后无法读取其他连接的新帧，且 `-input` 入口拒绝 `GetSkins` 与配置修改。
-   - 新增 `scripts/test-settings-skin.ps1`（隔离 `FCITX5_TEST_USER_ROOT`）：覆盖全局设置**皮肤**标签页展示、DirectWrite ↔ WebView 开关切换、草稿未保存提示、皮肤列表加载与切换、打开皮肤目录及缺少 WebView2 Runtime 时的优雅降级显示。
-4. **实机验收范围**：
+   - 独立免注册命令行基准程序，拉起真实 `Fcitx5Renderer.exe` 与模拟高频输入流（覆盖短词、长句、横竖排、悬停、200% DPI 及复杂阴影皮肤），采集端到端上屏延迟分位数（P50 / P95 / P99 / Max）并可导出 PNG 检查透明圆角、外阴影及无截断边缘。
+3. **UI 与主题部署自动化（已接入）**：
+   - `scripts/test-settings-skin.ps1`（隔离 `FCITX5_TEST_USER_ROOT`）：覆盖全局设置**皮肤**标签页展示与 Tab 顺序、DirectWrite ↔ WebView 开关切换、草稿未保存提示、皮肤列表加载与切换、打开皮肤目录及缺少 WebView2 Runtime 时的优雅降级显示。
+   - `scripts/test-deploy-themes.ps1`：验证 `full` 版 10 套 `fcitx5-theme-collection` 双态皮肤部署及去重规则。
+4. **待补充自动化与实机验收范围**：
+   - 待扩展 `appcontainer_probe` / `modern_input_probe`：在真实 AppContainer token 下验证只读帧 Section 句柄映射、`FILE_MAP_WRITE` 拒绝、失焦隔离及 `-input` 拒绝 `GetSkins`（目前单元层 `test_isolationpolicy` 已覆盖消息白名单与拒绝规则）。
    - Windows 10 1809 / 22H2 与 Windows 11 真实桌面应用（记事本、浏览器、VS Code、Windows Terminal）、x86 应用、UAC 提权应用及 UWP 应用中的候选窗透明度、阴影边缘、跨屏混合 DPI 拖动与深浅色动态切换。
    - 社区主流 `fcitx5-theme-collection` 皮肤包导入、切换与长时间驻留内存稳定性验证。

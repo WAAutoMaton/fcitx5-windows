@@ -76,7 +76,7 @@ ctest --test-dir ./build/installer/tsf --output-on-failure
 
 ```text
 <ProgramFiles>/Fcitx5/
-  bin/ lib/ share/ tsf/ settings/ licenses/ plugins/   # 活动版本
+  bin/ render/ lib/ share/ tsf/ settings/ licenses/ plugins/  # 活动版本
   setup/
     Fcitx5SetupHelper.exe                             # 活动 helper
     managed-install

@@ -27,7 +27,7 @@ tools and runtimes are already installed):
 | --- | --- |
 | Shared tools | CMake 3.27+, Git and PowerShell |
 | Core / input methods | MSYS2 `clang64` Clang, Ninja, pkgconf, ECM, dlfcn, libuv, gettext, Boost headers/iostreams and zstd; pinned libime/`fcitx5-chinese-addons` data supplies Pinyin, Shuangpin and base table methods |
-| Full plugin edition | Git LFS; matching `clang64` `mingw-w64-clang-x86_64-librime` and `mingw-w64-clang-x86_64-librime-data` for Rime; `clang64` `glib2` and `db` for Zhuyin; `clang64` `glib2`, `libgee` and `json-glib` for SKK |
+| Full plugin edition | Git LFS; matching `clang64` `mingw-w64-clang-x86_64-librime` and `mingw-w64-clang-x86_64-librime-data` for Rime; `clang64` `glib2` and `db` for Zhuyin; `clang64` `glib2`, `libgee` and `json-glib` for SKK; Python 3 for Mozc |
 | TSF | Standalone LLVM (`clang`, `clang++`, `llvm-rc`; LLVM 22+ required with MSVC 14.52+, CI pins `22.1.8`), Windows SDK, x64/x86 MSVC tools and ATL, ImageMagick (`magick`) |
 | Settings | Visual Studio MSVC x64 tools, MSBuild, NuGet and Windows SDK 10.0.22000.0+ |
 | Settings runtime | x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` and Visual C++ runtime for the current user |
@@ -42,11 +42,13 @@ Toolchain and CRT separation:
 
 - **Core** uses the MSYS2 Windows GNU runtime; Boost/iostreams and zstd must
   match `clang64`.
-- **TSF (`win32`)** uses standalone LLVM + Windows SDK/ATL with static MSVC CRT
-  (`/MT`, `/MTd` for Debug) across the TIP, i18n/Boost.Locale libraries, Setup
-  Helper, Upgrade Helper and test hosts. Deployment audits both normal and
-  delayed PE imports via `llvm-readobj` and rejects dynamic MSVC/UCRT
-  dependencies (even with `-SkipTests`).
+- **TSF & Renderer (`win32`)** uses standalone LLVM + Windows SDK/ATL with
+  static MSVC CRT (`/MT`, `/MTd` for Debug) across the TIP, i18n/Boost.Locale
+  libraries, `Fcitx5Renderer.exe` (x64 only, statically linking
+  `WebView2LoaderStatic.lib` from the pinned WebView2 SDK), Setup Helper,
+  Upgrade Helper and test hosts. Deployment audits both normal and delayed PE
+  imports via `llvm-readobj` and rejects dynamic MSVC/UCRT dependencies (even
+  with `-SkipTests`).
 - **Settings (`win32/settings`)** builds its own MSVC i18n library with dynamic
   CRT.
 - **Boost.Locale**: Each toolchain compiles the message/encoding components
@@ -65,10 +67,11 @@ Run from the repository root:
 ```
 
 The script initializes pinned submodules, applies Windows patches, builds AMD64
-Release Core/libime/`fcitx5-chinese-addons`, x64/x86 TSF DLLs, setup/upgrade
-helpers and WinUI Settings, stages the runtime under `build/all/prefix`, runs
-the default TSF CTest suites and copies the runtime to `dist/pinyin`. Re-running
-performs incremental builds.
+Release Core/libime/`fcitx5-chinese-addons`, x64/x86 TSF DLLs, the x64 WebView2
+renderer (`Fcitx5Renderer.exe`), setup/upgrade helpers and WinUI Settings,
+stages the runtime under `build/all/prefix`, runs the default TSF CTest suites
+and copies the runtime (including the 3 built-in WebView skins under
+`share/fcitx5/skins/`) to `dist/pinyin`. Re-running performs incremental builds.
 
 | Option | Default / Behavior |
 | --- | --- |
@@ -208,9 +211,9 @@ verifies deduplication, digest matching, license staging and `-WhatIf`.
 
 ## Status Menus
 
-IPC v17 carries the focused context's Fcitx `StatusArea` / `Action/Menu` tree.
-Desktop popups and system `ITfMenu` share frozen views; AppContainer input pipes
-reject menu queries and actions.
+IPC v19 carries the focused context's Fcitx `StatusArea` / `Action/Menu` tree
+(introduced in v14). Desktop popups and system `ITfMenu` share frozen views;
+AppContainer input pipes reject menu queries and actions.
 
 To run isolated status-menu integration tests, build Core and TSF/probes with
 `-DCMAKE_CXX_FLAGS=-DFCITX5_UI_TEST` in separate test trees, stage Pinyin and
@@ -234,10 +237,11 @@ and `test_langbar`.
 ## Developer Logging
 
 Open **Global Settings > Developer options** to toggle detailed logging (applies
-immediately in Core/Settings; TSF syncs on the next Core reply). All global
-preferences—UI language, detailed logging, shortcuts and candidate layout—are
-stored in `conf/windows-ui.conf` v4 under one revision (v1–v3 migrate to v4 on
-the next save).
+immediately in Core/Settings/Renderer; TSF syncs on the next Core reply). All
+global preferences—UI language, detailed logging, shortcuts, candidate layout,
+candidate render mode (`webview` by default) and active skin (`win11-fluent` by
+default)—are stored in `conf/windows-ui.conf` v5 under one revision (v1–v4
+migrate to v5 on the next save).
 
 Log files live in `%LOCALAPPDATA%/Fcitx5/logs`:
 
@@ -299,8 +303,8 @@ and TSF's `ui_fixture` target, then run on an interactive desktop:
 
 `test-settings-keycapture.ps1` sends synthetic keyboard input to the recorder;
 `test-settings-shortcuts.ps1` validates global shortcut defaults, validation,
-persistence, v2→v4 migration and candidate layout switching. `test_keycapture`
-runs in default CTest without WinUI.
+persistence, migration to `windows-ui.conf` v5 and candidate layout switching.
+`test_keycapture` runs in default CTest without WinUI.
 
 ## Modern App Acceptance
 
@@ -343,10 +347,10 @@ in parallel jobs (`.github/workflows/ci.yml`):
 
 | Job | Responsibility |
 | --- | --- |
-| `build-x64` | Install pinned LLVM `22.1.8` and MSYS2 deps; build `base` with `-ModernApps -SkipTests`; copy and build all additional plugins for `full`; verify Wenzhounese, `table-extra` (Wubi98/Cangjie5/Jyutping Table) and Zhuyin commits plus Zhuyin model save/reload (`zhuyin_model_probe`); upload base/full runtimes, portable TSF tests/probes and standalone Settings |
-| `test-x64` | Download `base` runtime and portable tests; run `test-build-and-deploy.ps1`, `test-build-plugins.ps1`, `test-installer-registration.ps1`, icon MD5 check, `test-pinyin.ps1` (including CTest), `test-inputmethods.ps1`, `test-engine-localization.ps1` and `test-dictionaries.ps1` |
+| `build-x64` | Install pinned LLVM `22.1.8` and MSYS2 deps; build `base` with `-ModernApps -SkipTests`; copy and build all additional plugins (`build-plugins.ps1`) and deploy the 10 dual-mode themes (`deploy-themes.ps1`) for `full`; verify Wenzhounese, `table-extra` (Wubi98/Cangjie5/Jyutping Table), Zhuyin (plus `zhuyin_model_probe`), Mozc, SKK and Hangul commits; upload base/full runtimes, portable TSF tests/probes (including `Fcitx5Renderer.exe`) and standalone Settings |
+| `test-x64` | Download `base` runtime and portable tests; run `test-build-and-deploy.ps1`, `test-build-plugins.ps1`, `test-deploy-themes.ps1`, `test-installer-registration.ps1`, icon MD5 check, `test-pinyin.ps1` (including CTest), `test-inputmethods.ps1`, `test-engine-localization.ps1` and `test-dictionaries.ps1` |
 | `test-x86` | Install pinned LLVM `22.1.8`; build/test independent x86 TSF; run x86 Pinyin/TSF probes with concurrent x86/x64 Pipe clients (`-PeerTsfBuild`) and dual-arch deployment checks (`test-deploy-tsf.ps1`) |
-| `package-installer-x64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build installer; verify `table-extra` and Zhuyin manifests in `full` / absence in `base` |
+| `package-installer-x64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build installer; verify `full` plugin (`table-extra`, Zhuyin, Mozc, SKK, Hangul) and 10-theme manifests in `full`, base 3-skin staging and deduplication/absence in `base` |
 | `installer-smoke-x64` | Run silent machine-only install, modern TSF registration checks, uninstall and cleanup for both `base` and `full` no-runtime installers |
 | `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with the four installers and their SHA256 files |
 
@@ -402,16 +406,18 @@ Keep the deployed runtime tree intact:
 ```text
 dist/pinyin/
   bin/Fcitx5.exe
+  render/Fcitx5Renderer.exe
   tsf/fcitx5-x86_64.dll
   tsf/x86/fcitx5-x86.dll
   settings/Fcitx5Settings.exe
   lib/
-  share/
+  share/            # includes share/fcitx5/skins/ and share/locale/
   plugins/          # full edition plugins
 ```
 
 TSF locates Core at the adjacent `bin/Fcitx5.exe`, and Core locates Settings at
-`settings/Fcitx5Settings.exe`; Core must stay in `bin/` for resource path
+`settings/Fcitx5Settings.exe` and the WebView2 renderer at
+`render/Fcitx5Renderer.exe`; Core must stay in `bin/` for resource path
 resolution. Rebuild and deploy all components together after an IPC protocol
 change.
 
@@ -447,11 +453,13 @@ Additional targeted integration scripts:
 - **Punctuation & Settings UI**:
   `./scripts/test-punctuation.ps1` (requires `FCITX5_UI_TEST` Core/TSF) and
   `./scripts/test-settings-punctuation.ps1`
-- **Plugin status UI**:
+- **Plugin & skin status UI**:
   `./scripts/test-settings-plugins.ps1 -SettingsExe <UiTest Settings> -FixtureExe <ui_fixture.exe>`
+  and
+  `./scripts/test-settings-skin.ps1 -SettingsExe <UiTest Settings> -FixtureExe <ui_fixture.exe>`
 - **Script regressions** (no registration or process termination):
   `./scripts/test-build-and-deploy.ps1`, `./scripts/test-build-plugins.ps1`,
-  `./win32/tests/test_scripts.ps1`
+  `./scripts/test-deploy-themes.ps1`, `./win32/tests/test_scripts.ps1`
 
 UI tests require an interactive desktop and installed Settings runtimes.
 See [probe coverage](pinyin.md#build-and-test-tsf) for default CTest details.
@@ -459,10 +467,17 @@ See [probe coverage](pinyin.md#build-and-test-tsf) for default CTest details.
 ### Default CTest Highlights and Old-Runtime Coexistence
 
 - `test_candidate` and `test_candidate_tsf` exercise production DirectWrite /
-  Direct2D rendering, software DC fallback and popup lifecycle without Core or
-  registration (see
+  Direct2D rendering, light/dark themes, mouse interaction, software DC fallback
+  and popup lifecycle without Core or registration (see
   [candidate rendering verification](windows-candidate-rendering.md#verification)).
-- Runtime import checks (`test_tsf_runtime_imports`, `test_tsf_runtime_audit`,
+- `test_renderframe`, `test_renderbeacon`, `test_skinloader` and
+  `test_candidate_layered` cover the WebView shared-memory frame pool, pixel
+  beacon, skin loader, layered-window presenter, mouse/hover hit-testing and
+  sliding-window fallback to DirectWrite (see
+  [WebView skin verification](windows-webview-skin-design.md#验证与基准测试)).
+- Runtime import checks (`test_tsf_runtime_imports`,
+  `test_Fcitx5SetupHelper_runtime_imports`, `test_Fcitx5Upgrade_runtime_imports`,
+  `test_Fcitx5Renderer_runtime_imports`, `test_tsf_runtime_audit`,
   `test_tsf_runtime_host`) audit normal and delayed PE imports via LLVM and
   verify loading/activating/unloading the TIP DLL three times.
 - Enabling `-DENABLE_PINYIN_INTEGRATION_TESTS=ON` registers three Core probes in

@@ -11,7 +11,7 @@
 | `Fcitx5-<run>-<edition>-x64-setup.exe` | 附带 Microsoft x64 VC++ Redistributable 与 Windows App Runtime 安装程序 |
 | `Fcitx5-<run>-<edition>-x64-no-runtime-setup.exe` | 需预先为当前用户安装上述运行库 |
 
-四种安装包均包含 Core、x64/x86 TSF、Settings 及原生安装/升级 helper：
+四种安装包均包含 Core、x64/x86 TSF、x64 WebView2 离屏渲染进程（`render/Fcitx5Renderer.exe`）、Settings 及原生安装/升级 helper：
 
 - `base`：内置 `fcitx5-chinese-addons` 与 3 套基础内置 WebView 皮肤（`win32/skins/`：`macos-default`、`win11-fluent`、`black-gold`）。
 - `full`：包含 `plugins/` 下全部插件（`fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin`），额外插件部署到 `plugins/<name>`，并通过 `scripts/deploy-themes.ps1` 从 `themes/fcitx5-theme-collection` 额外部署 10 套去重后的双态 WebView 皮肤（`share/fcitx5/skins/`）及 CC BY 4.0 许可/署名文件（`licenses/fcitx5-theme-collection/`），均纳入安装/升级所有权清单，见 [Windows 插件](windows-plugins.md) 与 [WebView 皮肤设计](windows-webview-skin-design.md)。
@@ -39,9 +39,10 @@
 ```text
 <ProgramFiles>/Fcitx5/
   bin/Fcitx5.exe + Core/MSYS2 运行 DLL
+  render/Fcitx5Renderer.exe
   lib/fcitx5/ + lib/libime/zh_CN.lm
-  share/fcitx5/ + share/libime/sc.dict
-  share/locale/ （Windows 与上游简体/繁体翻译）
+  share/fcitx5/（含 share/fcitx5/skins/）+ share/libime/sc.dict
+  share/locale/ （Windows 的简体/繁体/日语/韩语翻译及上游翻译）
   tsf/fcitx5-x86_64.dll
   tsf/x86/fcitx5-x86.dll
   settings/Fcitx5Settings.exe + DLL/PRI/WinMD
@@ -108,10 +109,10 @@
 
 | Job | 流程 |
 | --- | --- |
-| `build-x64` | 使用固定 LLVM `22.1.8` 构建 `base` 并复用 SDK 构建 `full` 全部插件；验证温州话、额外码表和注音提交及注音模型保存/重载，上传两套运行树与共享测试/Settings artifact |
-| `test-x64` | 运行脚本与模拟注册检查回归、图标校验、默认 CTest、拼音/TSF/Settings/五笔/输入法列表、引擎翻译迁移与词库验证 |
+| `build-x64` | 使用固定 LLVM `22.1.8` 构建 `base` 并复用 SDK 构建 `full` 全部插件与 `deploy-themes.ps1` 的 10 套双态主题；验证温州话、额外码表、注音（含模型保存/重载）、Mozc、SKK 与 Hangul 提交，上传两套运行树与共享测试（含 `Fcitx5Renderer.exe`）/Settings artifact |
+| `test-x64` | 运行脚本（含 `test-deploy-themes.ps1`）与模拟注册检查回归、图标校验、默认 CTest、拼音/TSF/Settings/五笔/输入法列表、引擎翻译迁移与词库验证 |
 | `test-x86` | 使用固定 LLVM `22.1.8` 构建/测试 x86 TSF，运行 x86 探针、双架构并发 Pipe 与部署审计 |
-| `package-installer-x64` | `base`/`full` × 含/不含运行库四路矩阵；核对运行库 SHA256，运行 `test-build-installer.ps1`、`test-installer-wizard.ps1`、`test-installer-restart.ps1`，生成安装包并核对 `full`/`base` 插件清单 |
+| `package-installer-x64` | `base`/`full` × 含/不含运行库四路矩阵；核对运行库 SHA256，运行 `test-build-installer.ps1`、`test-installer-wizard.ps1`、`test-installer-restart.ps1`，生成安装包并核对 `full`/`base` 插件（含 Mozc/SKK/Hangul）与 3 套基础皮肤 / 10 套 full 主题清单及去重规则 |
 | `installer-smoke-x64` | 对 `base`/`full` 不含运行库包执行 `/VERYSILENT /MACHINEONLY=1` 静默安装、双架构 COM/profile/现代 category 双向检查与静默卸载清理 |
 | `release` | 全部上游 job 通过且在 `master`（提交信息不含 `!release`）时发布四个 EXE 与对应 SHA256（共 8 个附件）至 `latest` 预发布 |
 

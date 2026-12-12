@@ -30,13 +30,18 @@ run inside TSF edit sessions on the TSF owning thread.
 | [src/windowsplugins.cpp](../src/windowsplugins.cpp) | Plugin package discovery, DLL search directories and addon status |
 | [src/windowsstatusmenu.cpp](../src/windowsstatusmenu.cpp) | Generic `StatusArea` / `Action/Menu` snapshot and activation bridge |
 | [src/windowslogging.cpp](../src/windowslogging.cpp) | Persistent Fcitx5 engine log sink and dynamic Info/Debug threshold |
-| [win32/ipc/protocol.h](../win32/ipc/protocol.h) | Shared v17 framing and snapshot format |
+| [src/windowsrender.cpp](../src/windowsrender.cpp) | WebView renderer lifecycle, skin loading and shared-memory frame channel coordinator |
+| [win32/ipc/protocol.h](../win32/ipc/protocol.h) | Shared v19 framing and snapshot format |
+| [win32/ipc/renderframe.h](../win32/ipc/renderframe.h) | Fixed x86/x64 triple-buffer shared-memory frame pool (`kRenderPoolVersion = 2`) |
+| [win32/ipc/skinloader.cpp](../win32/ipc/skinloader.cpp) | `fcitx5-macos` / `fcitx5-js` skin scanner, parser and safe `.zip` reader |
+| [win32/render/main.cpp](../win32/render/main.cpp) | Single-instance offscreen WebView2 renderer (`Fcitx5Renderer.exe`) |
 | [win32/tsf/pipeclient.cpp](../win32/tsf/pipeclient.cpp) | TSF pipe client and bounded overlapped I/O |
-| [win32/tsf/EditSession.cpp](../win32/tsf/EditSession.cpp) | Composition and document edits |
+| [win32/tsf/EditSession.cpp](../win32/tsf/EditSession.cpp) | Composition, document edits and WebView/DirectWrite candidate presentation |
 | [win32/tsf/langbaritem.cpp](../win32/tsf/langbaritem.cpp) | Input mode button, dynamic/fixed menus and lifetime |
 | [win32/tsf/statusmenu.cpp](../win32/tsf/statusmenu.cpp) | Immutable status-menu view, command IDs and action queue |
 | [win32/tsf/servicecontrol.cpp](../win32/tsf/servicecontrol.cpp) | Background service commands and user-data folder opening |
-| [win32/tsf/candidatewindow.cpp](../win32/tsf/candidatewindow.cpp) | DirectWrite/Direct2D candidate popup (vertical/horizontal) and DPI positioning |
+| [win32/tsf/candidatewindow.cpp](../win32/tsf/candidatewindow.cpp) | DirectWrite/Direct2D candidate popup (vertical/single-row horizontal, light/dark themes, mouse interaction) and DPI positioning |
+| [win32/tsf/layeredcandidatewindow.cpp](../win32/tsf/layeredcandidatewindow.cpp) | Layered-window presenter and mouse/hover hit-testing for WebView frames |
 | [win32/tsf/candidateuielement.cpp](../win32/tsf/candidateuielement.cpp) | Host-readable `ITfCandidateListUIElement` / `Behavior` |
 | [win32/settings/SettingsWindow.cpp](../win32/settings/SettingsWindow.cpp) | WinUI input-method list, language-grouped add window, engine/global panels and background IPC |
 | [win32/dll/register.cpp](../win32/dll/register.cpp) | COM, profile, branding icon and category registration |
@@ -61,8 +66,9 @@ The `base` edition provides Pinyin, Shuangpin and eight table entries:
 | `wanfeng` | Wanfeng |
 | `zrm` | Ziranma |
 
-The `full` edition adds Rime, Wenzhounese, Zhuyin and 25 `fcitx5-table-extra`
-tables (including Wubi98, Cangjie5 and Jyutping Table). See
+The `full` edition adds Hangul (Korean), Mozc (Japanese), Rime, SKK (Japanese),
+Wenzhounese, Zhuyin and 25 `fcitx5-table-extra` tables (including Wubi98,
+Cangjie5 and Jyutping Table). See
 [bundled plugins](windows-plugins.md#仓库插件与-full-包).
 
 An entry is marked available only when its addon and data load successfully. The
@@ -140,6 +146,13 @@ than creating local submodule commits.
   I/O, model saving/replacement, native data generators and missing/invalid
   model error reporting (see
   [Zhuyin builds](build.md#independent-input-method-plugins)).
+- `fcitx5-hangul-windows.patch` & `libhangul-windows.patch`: adapt UTF-8/UTF-16
+  dictionary I/O on Windows and gate `TestFrontend` behind `ENABLE_TEST`.
+- `fcitx5-mozc-windows.patch` (plus upstream `protobuf.patch`): build the
+  in-process `libmozc.dll` with embedded data under MSYS2 `clang64`.
+- `fcitx5-skk-windows.patch` & `libskk-windows.patch`: adapt Windows memory
+  mapping, path splitting, relocatable rule discovery and immediate output
+  flushing on candidate selection.
 
 ## Build and Deploy Core
 
@@ -211,13 +224,13 @@ Default CTest targets (`win32/tests/CMakeLists.txt`; run `ctest --test-dir <buil
 | --- | --- |
 | DLL, protocol and input | `test_dll`, `test_protocol`, `test_input` |
 | Persistence, UI language and diagnostics | `test_settingsfile`, `test_i18n`, `test_diagnostic_log`, `test_keycapture` |
-| Candidate rendering and host UI | `test_candidate`, `test_candidate_tsf`, `test_candidateuielement` |
+| Candidate rendering, WebView skins and host UI | `test_candidate`, `test_candidate_tsf`, `test_candidateuielement`, `test_renderframe`, `test_renderbeacon`, `test_skinloader`, `test_candidate_layered` |
 | Status menu, language bar, About and registration | `test_statusmenu`, `test_langbar`, `test_about`, `test_register`, `test_register_other`, `test_registration_views` |
 | Transport and isolation | `test_transport`, `test_pipeidentity`, `test_isolationpolicy`, `test_sandbox`, `test_sandboxie_template`, `test_hostcommands` |
 | UAC and service routing | `test_uacidentity`, `test_uactoken`, `test_serviceclient`, `uac_pipe_probe` |
 | Services and setup | `test_service`, `test_startup`, `test_setup`, `test_uninstall` |
 | Reboot upgrade state, activation, shutdown and files | `test_upgrade`, `test_upgrade_files`, `test_upgrade_registration`, `test_upgrade_activation`, `test_upgrade_shutdown` |
-| Host runtime compatibility | `test_tsf_runtime_imports`, `test_Fcitx5SetupHelper_runtime_imports`, `test_Fcitx5Upgrade_runtime_imports`, `test_tsf_runtime_host`, `test_tsf_runtime_audit` |
+| Host runtime compatibility | `test_tsf_runtime_imports`, `test_Fcitx5SetupHelper_runtime_imports`, `test_Fcitx5Upgrade_runtime_imports`, `test_Fcitx5Renderer_runtime_imports`, `test_tsf_runtime_host`, `test_tsf_runtime_audit` |
 
 Key probe coverage:
 
@@ -261,13 +274,13 @@ build in a separate directory. See
 
 ## Protocol and Behavior
 
-Protocol **v17** uses a Named Pipe scoped to the user's SID and Windows session
+Protocol **v19** uses a Named Pipe scoped to the user's SID and Windows session
 (retaining the historical `fcitx5-windows-v2-` prefix). Its ACL permits only the
 current user, rejects remote clients, isolates context IDs per connection and
 supports multiple concurrent clients. Clients use cancellable overlapped I/O
 with a 500 ms wait limit per read/write operation; timed-out requests are not
 replayed. Core destroys a client's contexts on disconnect. Rebuild and deploy
-Core, TSF and Settings together whenever the protocol version changes.
+Core, TSF, Renderer and Settings together whenever the protocol version changes.
 
 Access and isolation policies:
 
@@ -290,8 +303,9 @@ Key handling, state and rendering:
 - `KeyReply` returns consumption, mode, active input-method ID/name, submode
   name/label, icon label/path, settings panel ID, commit, preedit, UTF-8 byte
   cursor, revision, settings revision, detailed-logging flag,
-  `statusMenuRevision`, `candidateGeneration`, `candidateLayout` and the current
-  bounded candidate batch.
+  `statusMenuRevision`, `candidateGeneration`, `candidateLayout`,
+  `activeRenderMode`, `skinRevision`, selection/paging state (`selected`,
+  `hasPrev`, `hasNext`) and the current bounded candidate batch.
 - `PollState` runs on a 100 ms owning-thread timer while a foreground context
   exists (including during pending edits so settings updates cancel stale
   preedit); disconnected clients retry every 2 seconds.
@@ -305,12 +319,19 @@ Key handling, state and rendering:
 - TSF maintains a persistent composition with dotted underline, converts UTF-8
   cursors to UTF-16, replaces the composition range on commit and cancels
   unfinished preedit on focus loss.
-- Candidate rendering supports DirectWrite/Direct2D vertical and horizontal
-  layouts with software DC fallback and Per-Monitor V2 DPI positioning (see
-  [candidate rendering](windows-candidate-rendering.md)), while
-  `ITfCandidateListUIElementBehavior` exposes host selection/finalize/abort
-  actions validated by Core against context ownership, focus, generation and
-  index.
+- Candidate rendering defaults to server-side **WebView skin rendering**
+  (`win11-fluent`, rendered by single-instance `render/Fcitx5Renderer.exe` into
+  a read-only shared-memory frame pool presented by `LayeredCandidateWindow`,
+  see [WebView candidate rendering](windows-webview-skin-design.md)), with
+  automatic fallback to native DirectWrite/Direct2D vertical and single-row
+  horizontal layouts (light/dark/high-contrast themes, software DC fallback and
+  Per-Monitor V2 DPI positioning; see
+  [candidate rendering](windows-candidate-rendering.md)). Both popup paths
+  support mouse hover highlighting, left-click selection, paging buttons and
+  wheel paging (`CandidateAction::PagePrev`/`PageNext` and `HoverCandidate`),
+  while `ITfCandidateListUIElementBehavior` exposes host selection/finalize/
+  abort actions validated by Core against context ownership, focus, generation
+  and index.
 
 ## Windows Settings
 
@@ -372,13 +393,16 @@ Settings UI overview:
   profile), table methods and keyboard (**Apply** saves drafts; switching pages
   prompts to save/discard/cancel).
 - **Global Settings** tabs: **General** (UI language + vertical/horizontal
-  candidate layout), **Developer options** (detailed logging toggle +
+  candidate layout), **Plugins** (read-only addon status), **Skins** (WebView
+  vs. DirectWrite mode toggle, renderer status and built-in/user skin
+  selection), **Shortcuts** (cycling and direct-selection 1–5 with shortcut
+  recording) and **Developer options** (detailed logging toggle +
   `%LOCALAPPDATA%/Fcitx5/logs` directory stats alongside default Info engine
-  logs), **Plugins** (read-only addon status) and **Shortcuts** (cycling and
-  direct-selection 1–5 with shortcut recording).
-- Global preferences share a revision in `conf/windows-ui.conf` v4, separate
-  from `conf/windows.conf`. See [UI localization](windows-ui-localization-design.md)
-  and [developer diagnostics](windows-developer-logging-design.md).
+  logs).
+- Global preferences share a revision in `conf/windows-ui.conf` v5, separate
+  from `conf/windows.conf`. See [UI localization](windows-ui-localization-design.md),
+  [WebView skins](windows-webview-skin-design.md) and
+  [developer diagnostics](windows-developer-logging-design.md).
 
 ### Third-Party Dictionaries
 
@@ -411,9 +435,10 @@ Run dictionary integration checks (with Core/Settings stopped):
 ### Input Settings
 
 `GetInputMethods` / `SetInputMethods`, `GetMethodConfig` / `SetMethodConfig`,
-legacy `GetSettings` / `SetSettings` and `OpenSettings` are context-independent
-(`contextId = 0`); `CycleInputMethod` and `SelectInputMethod` require an owned,
-focused context.
+`GetGlobalSettings` / `SetGlobalSettings`, `GetSkins`, legacy `GetSettings` /
+`SetSettings` and `OpenSettings` are context-independent (`contextId = 0`);
+`CycleInputMethod`, `SelectInputMethod`, `AttachRenderChannel` and
+`HoverCandidate` operate on an owned, focused context.
 
 Core is the sole writer of `conf/windows.conf` v2 (storing ordered list, engine
 options, Pinyin scheme/profile and shared revision; v1 migrates automatically).
@@ -444,17 +469,18 @@ See [Windows settings design](windows-settings-design.md) for full details.
   dispatch, taskbar theme coloring, Explorer restarts, mixed-DPI monitors and
   input across Notepad, browsers and complex hosts need live validation across
   Windows 10 1809+ and Windows 11.
-- **Candidate popup & accessibility**: the self-drawn popup supports keyboard
-  selection only (no mouse clicks); host actions work through UIElement/Behavior
-  with unregistered probe coverage, while real host rendering and screen-reader
-  integration remain pending. No ordinary notification-area tray icon is
-  implemented.
+- **Candidate popup & accessibility**: both DirectWrite and WebView popups
+  support keyboard and mouse selection, hover highlighting and paging (wheel and
+  skin paging buttons); host actions work through UIElement/Behavior with
+  unregistered probe coverage, while real host rendering, live WebView skin
+  stability and screen-reader integration remain pending. No ordinary
+  notification-area tray icon is implemented.
 - **Engines & profiles**: probes cover full Pinyin, Xiaohe/Ziranma Shuangpin,
   Wubi, Wenzhounese, Wubi98, Cangjie5, Jyutping Table, Standard Zhuyin (with
-  model save/reload) and isolated Rime schemas (`luna_pinyin` /
-  `luna_pinyin_simp`, F4 menu, redeployment). Remaining Shuangpin profiles,
-  normal-user Rime deployment and real-app coverage for these engines need live
-  validation.
+  model save/reload), Hangul (with F9 Hanja lookup), Mozc, SKK and isolated Rime
+  schemas (`luna_pinyin` / `luna_pinyin_simp`, F4 menu, redeployment). Remaining
+  Shuangpin profiles, normal-user Rime deployment and real-app coverage for
+  these engines need live validation.
 - **Input edge cases**: full password/secure desktop input (`SECUREMODE` /
   `COMLESS` undeclared), dead keys, AltGr/non-US layouts, forwarded keys and
   surrounding-text editing are incomplete or unverified. Polling is a minimal

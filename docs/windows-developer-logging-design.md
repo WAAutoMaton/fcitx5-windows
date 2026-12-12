@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-Core、TSF 和 Settings 已接入共享异步结构化日志，同时 Core 默认持久化纯文本 Fcitx5 引擎日志。Settings 全局设置提供默认关闭的详细日志开关。当前 IPC 为 **v17**，`windows-ui.conf` 为 **v4**。
+Core、TSF 和 Settings 已接入共享异步结构化日志（`Fcitx5Renderer.exe` 也链接了同一日志库并接收开关同步），同时 Core 默认持久化纯文本 Fcitx5 引擎日志。Settings 全局设置提供默认关闭的详细日志开关。当前 IPC 为 **v19**，`windows-ui.conf` 为 **v5**。
 
 - **引擎日志（`fcitx5-YYYYMMDD.log`）**：始终记录，默认阈值为 `Info`，开启详细日志后即时切换到 `Debug`（`key_trace` 保持关闭）。
 - **详细结构化日志（`core-*`、`tsf-*`、`settings-*`）**：仅开启详细日志时写入，记录 TSF/IPC、Pipe 握手与 UAC 身份、候选位置与渲染、焦点、Core 状态，以及 Settings 操作阶段、窗口/进程退出和异常元数据。
@@ -15,11 +15,13 @@ Core 是全局配置 `conf/windows-ui.conf`（位于 `%APPDATA%/Fcitx5/config/fc
 
 ```ini
 [General]
-Version=4
+Version=5
 Language=system
 Revision=2
 DetailedLogging=false
 CandidateLayout=vertical
+CandidateRenderMode=webview
+ActiveSkin=win11-fluent
 
 [Shortcuts]
 0=Control+space
@@ -30,21 +32,22 @@ CandidateLayout=vertical
 5=Control+Alt+5
 ```
 
-旧版本迁移规则：v1 加载时 `DetailedLogging=false`，v1/v2 补齐默认快捷键，v1–v3 默认 `CandidateLayout=vertical`，下次成功保存统一写入 v4。语言、详细日志、全局快捷键和候选框布局共享全局 revision（与输入法/引擎设置独立），任一字段变化递增 revision，旧草稿不能覆盖新配置，保存超时不重放。
+旧版本迁移规则：v1 加载时 `DetailedLogging=false`，v1/v2 补齐默认快捷键，v1–v3 默认 `CandidateLayout=vertical`，v1–v4 默认 `CandidateRenderMode=webview` 与 `ActiveSkin=win11-fluent`，下次成功保存统一写入 v5。语言、详细日志、全局快捷键、候选框布局、候选渲染模式和当前皮肤共享全局 revision（与输入法/引擎设置独立），任一字段变化递增 revision，旧草稿不能覆盖新配置，保存超时不重放。
 
 | 行为 | 生效方式 |
 | --- | --- |
 | UI 语言 | Core/Settings 重启服务后生效；原生菜单/关于在后台刷新 |
 | 候选框布局 | Core 在下一次 `KeyReply` 中传递，TSF 立即应用 |
-| 详细日志开关 | Core/Settings 应用成功后即时更新；引擎日志同步切换 `Info`/`Debug`；TSF 从下一次 `KeyReply` 或全局设置回复同步 |
+| 渲染模式 / 皮肤 | Core 保存后即时应用并通知 `Fcitx5Renderer.exe`，TSF 从下一次 `KeyReply` 同步 |
+| 详细日志开关 | Core/Settings/Renderer 应用成功后即时更新；引擎日志同步切换 `Info`/`Debug`；TSF 从下一次 `KeyReply` 或全局设置回复同步 |
 | 断线 | TSF 保留当前已知日志状态，重连后以 Core 回复覆盖 |
 | 关闭详细日志 | 停止接收新详细事件并在后台排空已有队列；保留历史文件；引擎日志回落到 `Info` |
 
-Settings 全局页的**常规**分页包含 UI 语言和候选框布局，**开发者选项**分页包含详细日志开关、当前 Settings logger 状态、日志目录、文件数/总大小及**打开日志目录**按钮。全局重置将草稿恢复为跟随系统语言、竖排候选框、关闭详细日志和默认快捷键，点击**应用**后保存。**打开日志目录**异步创建并打开目录，关闭详细日志时也可查看已有文件；目录不可用不影响其他设置保存。
+Settings 全局页的**常规**分页包含 UI 语言和候选框布局，**皮肤**分页包含渲染模式与皮肤选择，**开发者选项**分页包含详细日志开关、当前 Settings logger 状态、日志目录、文件数/总大小及**打开日志目录**按钮。全局重置将草稿恢复为跟随系统语言、竖排候选框、`WebView` 渲染模式、`win11-fluent` 默认皮肤、关闭详细日志和默认快捷键，点击**应用**后保存。**打开日志目录**异步创建并打开目录，关闭详细日志时也可查看已有文件；目录不可用不影响其他设置保存。
 
 ## 组件与线程
 
-`win32/ipc/diagnostic_log.h/.cpp` 分别编译到 Core、TSF 和 Settings 三个工程，不跨进程或工具链共享 C++ 对象。主要接口为 `setEnabled`、`event`、`engineMessage`、`status`、`maintain`，以及供后台和显式退出路径使用的 `directory` 与有界 `flush`。
+`win32/ipc/diagnostic_log.h/.cpp` 分别编译到 Core、TSF、Renderer 和 Settings 四个目标，不跨进程或工具链共享 C++ 对象（当前日志文件角色仍为 `fcitx5` / `core` / `tsf` / `settings` 四类；`Fcitx5Renderer.exe` 同步开关状态，WebView 渲染核心元数据由 Core 的 `coreLogger()` 与 TSF 的 `tsfLogger()` 记录）。主要接口为 `setEnabled`、`event`、`engineMessage`、`status`、`maintain`，以及供后台和显式退出路径使用的 `directory` 与有界 `flush`。
 
 - 默认队列上限 4096，事件字段有界；前台调用不等待 worker，也不执行文件系统操作。
 - 后台按需提交 Windows thread-pool callback 执行目录创建、写入、轮转和清理；TSF worker 持有 DLL 引用直至回调返回，避免在 `DllMain` 中执行日志 I/O。
@@ -82,7 +85,7 @@ Core 启动及运行期间每小时执行一次清理，写入操作也会触发
 | IPC / Core | 连接阶段、服务端 PID、消息类型/长度、耗时、超时/断线、owner 校验、设置 revision |
 | Pipe 身份 | `pipe_identity` 连接序号、peer PID、入口类型、登录匹配/拒绝原因、elevation 与错误码 |
 | 候选 / UIElement | 数量、索引、`candidateGeneration`、布局 HRESULT、clipped/point/caret 回退、文档边界、显示协商与隐藏原因 |
-| Popup / 绘制 | owner/popup DPI、矩形/工作区、坐标转换、窗口/target 生命周期、软件 DC 回退、device loss 与重试 |
+| Popup / 绘制 / WebView 渲染 | owner/popup DPI、矩形/工作区、坐标转换、窗口/target 生命周期、软件 DC 回退、device loss 与重试、Core `renderer_status`（`ready`/`skin_revision`）、TSF `render_frame_present`（`elapsed_ms`/`window_sum_ms`/`window_count`/`dpi`/`width`/`height`）与 `render_fallback_triggered`（`reason`/`window_sum_ms`/`window_count`/`budget_ms`） |
 | Settings | 连接/保存错误、草稿操作阶段、窗口关闭、dispatcher/runtime 退出与异常元数据 |
 | logger | 启停、目录/文件创建、轮转、清理、丢弃与错误码 |
 
@@ -107,7 +110,7 @@ Core 启动及运行期间每小时执行一次清理，写入操作也会触发
 
 | 层级 | 入口与覆盖范围 |
 | --- | --- |
-| 单元 / 模拟 | `test_diagnostic_log`（轮转/期限/容量/丢弃/失败/引擎日志）；`test_i18n`（v1–v4 迁移、布局、日志字段与共享 revision）；`test_protocol`（v17 编解码与非法字段） |
+| 单元 / 模拟 | `test_diagnostic_log`（轮转/期限/容量/丢弃/失败/引擎日志）；`test_i18n`（v1–v5 迁移、布局、渲染模式/皮肤、日志字段与共享 revision）；`test_protocol`（v19 编解码与非法字段） |
 | TSF 免注册 | `test_candidate`、`test_candidate_tsf`（绘制/几何、UIElement、迟到 session 与日志元数据） |
 | 真实引擎 / IPC | `scripts/test-developer-logging.ps1`（引擎 Info/Debug 即时切换与重启恢复、Core/TSF 开关同步、真实输入、断线与隐私检查） |
 | WinUI 开发者页 | `scripts/test-ui-localization.ps1 -TestLogging`（开发者页、应用/重置/冲突、目录与关闭行为） |

@@ -1,6 +1,6 @@
 # Fcitx5 Windows
 
-[中文文档](README_zh-cn.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
+[简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
 An in-progress Windows port of Fcitx5 for AMD64. Core runs in a separate
 process, x64 and x86 TSF DLLs integrate with applications, and a WinUI 3
@@ -25,16 +25,19 @@ installers are published by the CI and Nightly release workflow.
   - Multilingual keyboard entries that pass keys through using the active
     Windows keyboard layout.
 - **Candidate window & skins**:
-  - Nonactivating DirectWrite/Direct2D candidate popup (default) with color-font
-    rendering, software DC fallback and Per-Monitor V2 DPI positioning.
-  - Optional server-side **WebView skin mode** rendered by a single-instance
-    `Fcitx5Renderer.exe` process (Microsoft Edge WebView2), compatible with
-    `fcitx5-macos` (`fcitx5-theme-collection`) and `fcitx5-js` skins plus custom
-    CSS, automatically falling back to DirectWrite if WebView2 Runtime is
-    unavailable.
-  - Configurable vertical (default) or horizontal candidate layout in **Global
-    Settings > General**.
-  - Keyboard selection with number keys or Space, plus TSF candidate
+  - Server-side **WebView skin mode** (default, using the `win11-fluent` skin)
+    rendered by a single-instance `Fcitx5Renderer.exe` process (Microsoft Edge
+    WebView2), compatible with `fcitx5-macos` (`fcitx5-theme-collection`) and
+    `fcitx5-js` skins plus custom CSS, automatically falling back to DirectWrite
+    if WebView2 Runtime is unavailable or rendering exceeds its latency budget.
+  - Native nonactivating DirectWrite/Direct2D candidate popup (selectable mode
+    and automatic fallback) with automatic light/dark/high-contrast themes,
+    color-font rendering, software DC fallback and Per-Monitor V2 DPI
+    positioning.
+  - Configurable vertical (default) or single-row horizontal candidate layout in
+    **Global Settings > General**.
+  - Selection with number keys, Space or mouse left-click, plus hover
+    highlighting, paging buttons/wheel paging and TSF candidate
     UIElement/Behavior for host-rendered UIs.
 - **Input indicator & status menus**:
   - Windows input-method indicator displaying the current method's icon or
@@ -129,7 +132,8 @@ To add all `full`-edition plugins and extra WebView skins using the same SDK:
 ```
 
 Additional plugin builds require Git LFS, matching `clang64` librime/schema
-packages, and GLib/Berkeley DB for Zhuyin. See
+packages, GLib/Berkeley DB for Zhuyin, GLib/`libgee`/`json-glib` for SKK and
+Python 3 for Mozc. See
 [plugin build details](docs/build.md#independent-input-method-plugins).
 
 Before overwriting an existing deployment, choose **Stop Services** and close
@@ -140,9 +144,13 @@ details](docs/build.md) for custom paths, individual builds and validation.
 
 Input methods can be built and installed as independent engine or resource
 packages. `fcitx5-chinese-addons` is built with Core; `fcitx5-table-extra`
-reuses the base `table` engine with 25 tables; `fcitx5-zhuyin` bundles
-libzhuyin built from pinned libpinyin sources with compiled models; Rime
-bundles shared schema and OpenCC data.
+reuses the base `table` engine with 25 tables; `fcitx5-hangul` bundles
+`libhangul-1.dll` built from pinned libhangul sources with Hanja/symbol
+dictionaries; `fcitx5-zhuyin` bundles libzhuyin built from pinned libpinyin
+sources with compiled models; `fcitx5-skk` bundles `libskk.dll` built from
+pinned libskk sources with rules and `SKK-JISYO.L`; `fcitx5-mozc` uses an
+in-process `libmozc.dll` with embedded data; Rime bundles shared schema and
+OpenCC data.
 
 ### Install and Enable
 
@@ -203,9 +211,11 @@ for previews, alternate paths and locked-DLL helpers.
 - Cycle enabled input methods with `Ctrl+Space` (default) or by left-clicking
   the indicator. Unavailable entries are skipped.
 - The default list contains English keyboard and Pinyin; add Shuangpin, table
-  methods, Rime, Wenzhounese, Zhuyin or multilingual keyboards in Settings.
-- Select candidates with Space or number keys. Switching input methods or
-  losing focus cancels unfinished preedit.
+  methods, Hangul, Mozc, SKK, Rime, Wenzhounese, Zhuyin or multilingual
+  keyboards in Settings.
+- Select candidates with Space, number keys or mouse left-click (with hover
+  highlighting, paging buttons and mouse-wheel paging). Switching input methods
+  or losing focus cancels unfinished preedit.
 - Configure the cycle shortcut and direct-selection shortcuts for entries 1–5
   under **Global Settings > Shortcuts** (clear a shortcut to disable it).
   Direct selection targets the list's original positions and passes through if
@@ -238,22 +248,23 @@ Under **Global Settings**:
 - **General**: choose the UI language (restart services to update Core and
   Settings; native menus and About refresh in the background) and candidate
   window layout (**Vertical** or **Horizontal**).
+- **Plugins**: view discovered addons and open the personal plugin directory.
+- **Skins**: switch between **WebView** (default, `win11-fluent`) and native
+  **DirectWrite** rendering modes, check WebView2 Runtime/renderer status,
+  choose built-in or user skins, and open the user skin directory
+  (`%APPDATA%/Fcitx5/skins`). Supported user skin formats include single
+  `.conf`/`.json`/`.css` files, skin directories, and `.zip` skin archives
+  (`fcitx5-macos` and `fcitx5-js` compatible); user skins override built-in
+  skins with the same ID, and external network requests are blocked. See
+  [WebView skins](docs/windows-webview-skin-design.md).
+- **Shortcuts**: configure input-method cycling and direct selection (entries
+  1–5).
 - **Developer options**: toggle detailed logging immediately and open
   `%LOCALAPPDATA%/Fcitx5/logs`. Core persists engine logs (`Info` by default,
   `Debug` with detailed logging), and detailed mode adds structured JSON Lines
   logs for Core, TSF and Settings. Logs rotate at 8 MiB / UTC day changes with
   7-day retention and a 512 MiB directory budget. See
   [developer diagnostics](docs/windows-developer-logging-design.md).
-- **Plugins**: view discovered addons and open the personal plugin directory.
-- **Skins**: switch between native **DirectWrite** and **WebView** rendering
-  modes, check WebView2 Runtime/renderer status, choose built-in or user skins,
-  and open the user skin directory (`%APPDATA%/Fcitx5/skins`). Supported user
-  skin formats include single `.conf`/`.json`/`.css` files, skin directories,
-  and `.zip` skin archives (`fcitx5-macos` and `fcitx5-js` compatible); user
-  skins override built-in skins with the same ID, and external network requests
-  are blocked. See [WebView skins](docs/windows-webview-skin-design.md).
-- **Shortcuts**: configure input-method cycling and direct selection (entries
-  1–5).
 
 ### Dictionaries and Special Environments
 

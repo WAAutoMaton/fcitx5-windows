@@ -32,7 +32,7 @@ Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale 1.92，覆�
   - **开发者选项**：详细日志开关与目录统计，见 [日志设计](windows-developer-logging-design.md)。
 - “跟随系统语言”与字段标签随当前窗口语言翻译；明确语言选项采用固定自称（`简体中文`、`繁體中文`、`English`、`日本語`、`한국어`），方便误选后恢复。
 - 全局页禁用删除/上移/下移；仍可点击添加，保存新输入法后跳转到新页面（添加前同样处理未保存全局草稿）。
-- **重置为默认值**仅重置当前页草稿：全局页恢复 `System` 语言、`Vertical` 候选框布局、关闭详细日志与默认快捷键，点击**应用**后保存。
+- **重置为默认值**仅重置当前页草稿：全局页恢复 `System` 语言、`Vertical` 候选框布局、`WebView` 渲染模式、`win11-fluent` 默认皮肤、关闭详细日志与默认快捷键，点击**应用**后保存。
 - 跨页导航沿用保存/放弃/取消提示；关闭窗口放弃未应用草稿；加载/保存期间禁用操作，失败保留草稿，冲突提示重新加载。
 
 | 选项 | 协议枚举值 | 持久化值 | 解析后的 UI 语言 | gettext locale |
@@ -69,15 +69,17 @@ Settings 使用 `coreActiveLanguage` 构建整个窗口并在本次生命周期�
 
 ## 全局配置与所有权
 
-`%APPDATA%/Fcitx5/config/fcitx5/conf/windows-ui.conf` 是全局设置的唯一权威文件，与输入法配置 `windows.conf` 分离存储，避免 UI 偏好修改触发输入引擎 revision 递增或预编辑重置。语言、详细日志、快捷键和候选框布局共享同一个全局 revision。
+`%APPDATA%/Fcitx5/config/fcitx5/conf/windows-ui.conf` 是全局设置的唯一权威文件，与输入法配置 `windows.conf` 分离存储，避免 UI 偏好修改触发输入引擎 revision 递增或预编辑重置。语言、详细日志、快捷键、候选框布局、候选渲染模式与当前皮肤共享同一个全局 revision。
 
 ```ini
 [General]
-Version=4
+Version=5
 Language=system
 Revision=1
 DetailedLogging=false
 CandidateLayout=vertical
+CandidateRenderMode=webview
+ActiveSkin=win11-fluent
 
 [Shortcuts]
 0=Control+space
@@ -89,13 +91,13 @@ CandidateLayout=vertical
 ```
 
 - **写入与读取**：Core 是唯一写入者，Settings 通过 IPC 读写。普通桌面 TSF 后台只读此固定路径（基于 `SHGetKnownFolderPath(FOLDERID_RoamingAppData)`），因此 Core 关闭时菜单和关于窗口仍可使用已保存语言。Sandboxie/AppContainer 等 HostOnly 客户端仅通过 IPC 获取宿主解析后的语言；TSF 详细日志开关始终仅从 Core 回复同步。
-- **格式与迁移**：使用 Boost.PropertyTree INI parser 严格校验版本、语言白名单、详细日志布尔值、快捷键、候选框布局（`vertical`/`horizontal`）和非零 `uint64_t` revision，文件上限 4 KiB。兼容读取旧版本：v1 默认关闭日志，v1/v2 补齐默认快捷键，v1–v3 默认竖排，下次成功保存写入 v4。无文件视为默认配置（`System`、`Vertical`、revision 1）；损坏或不可读时保留已有快照并拒绝静默覆盖。
-- **原子性与跨 session 并发**：通过 `atomicfile.h` 原子替换写入，并配合同目录 `windows-ui.conf.lock` 非阻塞 `LockFileEx` 写锁防止多 session Core 并发覆盖（锁忙返回 `SettingsError::Busy`）。字段未变时幂等成功；保存后即时应用日志开关、Core 快捷键并在后续 `KeyReply` 下发候选框布局。
+- **格式与迁移**：使用 Boost.PropertyTree INI parser 严格校验版本、语言白名单、详细日志布尔值、快捷键、候选框布局（`vertical`/`horizontal`）、候选渲染模式（`directwrite`/`webview`）、合法皮肤 ID 与非零 `uint64_t` revision，文件上限 4 KiB。兼容读取旧版本：v1 默认关闭日志，v1/v2 补齐默认快捷键，v1–v3 默认竖排，v1–v4 默认 `webview` 与 `win11-fluent`，下次成功保存写入 v5。无文件视为默认配置（`System`、`Vertical`、`WebView`、`win11-fluent`、revision 1）；损坏或不可读时保留已有快照并拒绝静默覆盖。
+- **原子性与跨 session 并发**：通过 `atomicfile.h` 原子替换写入，并配合同目录 `windows-ui.conf.lock` 非阻塞 `LockFileEx` 写锁防止多 session Core 并发覆盖（锁忙返回 `SettingsError::Busy`）。字段未变时幂等成功；保存后即时应用日志开关、Core 快捷键、渲染模式/皮肤（通知 `WindowsRenderCoordinator`），并在后续 `KeyReply` 下发候选框布局与当前生效渲染模式。
 - **隔离测试**：Core 支持 `--windows-ui-settings-file ABSOLUTE_PATH` 单独重定向全局配置文件。
 
 ## IPC 扩展
 
-当前协议为 **v17**，`GetGlobalSettings`、`SetGlobalSettings` 和 `GlobalSettingsReply` 均要求 `contextId = 0`。AppContainer 仅允许只读 `GetGlobalSettings`。
+当前协议为 **v19**，`GetGlobalSettings`、`SetGlobalSettings` 和 `GlobalSettingsReply` 均要求 `contextId = 0`。AppContainer 仅允许只读 `GetGlobalSettings`。
 
 ```cpp
 enum class UiLanguage : uint8_t {
@@ -105,6 +107,7 @@ enum class UiLanguage : uint8_t {
 };
 
 enum class CandidateLayout : uint8_t { Vertical = 0, Horizontal = 1 };
+enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };
 
 struct GlobalSettings {
     UiLanguage language = UiLanguage::System;
@@ -112,6 +115,8 @@ struct GlobalSettings {
     bool detailedLogging = false;
     Shortcuts shortcuts = defaultShortcuts(); // 轮换和直切第 1～5 项
     CandidateLayout candidateLayout = CandidateLayout::Vertical;
+    CandidateRenderMode candidateRenderMode = CandidateRenderMode::WebView;
+    std::string activeSkin = "win11-fluent";
 };
 
 struct GlobalSettingsReply {
@@ -122,7 +127,7 @@ struct GlobalSettingsReply {
 };
 ```
 
-`SetGlobalSettings` 携带语言、详细日志开关、六项快捷键、候选框布局及草稿 revision。服务端校验所有枚举、布尔值、快捷键有效性与唯一性及非零 revision，写入超时不重放，重连后先查询状态。
+`SetGlobalSettings` 携带语言、详细日志开关、六项快捷键、候选框布局、候选渲染模式、皮肤 ID 及草稿 revision。服务端校验所有枚举、布尔值、皮肤 ID、快捷键有效性与唯一性及非零 revision，写入超时不重放，重连后先查询状态。
 
 ## 翻译目录与接口
 
@@ -166,11 +171,11 @@ share/locale/ko/LC_MESSAGES/fcitx5-windows.mo
 
 | 验证范围 | 覆盖内容 |
 | --- | --- |
-| 单元与配置 | `test_i18n`：语言映射、翻译/占位符/回退、v1–v4 迁移、原子替换、写锁、非法/损坏文件与后台快照刷新 |
-| IPC 协议 | `test_protocol`：v17 语言/日志/快捷键/候选框布局往返、非法值与错误编码 |
+| 单元与配置 | `test_i18n`：语言映射、翻译/占位符/回退、v1–v5 迁移（含渲染模式与皮肤）、原子替换、写锁、非法/损坏文件与后台快照刷新 |
+| IPC 协议 | `test_protocol`：v19 语言/日志/快捷键/候选框布局/渲染模式与皮肤往返、非法值与错误编码 |
 | TSF 菜单与关于 | `test_langbar`、`test_about`：HMENU/`InitMenu` 统一快照、停用竞态、Core 停止可用性与关于窗口复用刷新 |
 | 引擎翻译迁移 | `scripts/test-engine-localization.ps1`：简体/繁体/英文/日语/韩语真实引擎描述与目录迁移验证 |
-| WinUI 自动化 | `scripts/test-ui-localization.ps1`（配合 `-UiTest` Settings 与 `ui_fixture`）：入口、语言切换、跨页草稿、重置与日志页；`scripts/test-settings-shortcuts.ps1`：快捷键、候选框布局切换与 v2→v4 迁移 |
+| WinUI 自动化 | `scripts/test-ui-localization.ps1`（配合 `-UiTest` Settings 与 `ui_fixture`）：入口、语言切换、跨页草稿、重置与日志页；`scripts/test-settings-shortcuts.ps1`：快捷键、候选框布局切换与旧配置迁移；`scripts/test-settings-skin.ps1`：皮肤页与默认渲染模式切换 |
 
 真实系统菜单重新请求时机、多宿主刷新、安装版服务重启、系统首选语言变更、DPI/文本缩放及漫游目录行为仍需实机验证。
 

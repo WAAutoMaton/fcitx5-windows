@@ -2,10 +2,14 @@
 
 ## Decision and Scope
 
-The nonactivating Win32 candidate popup uses DirectWrite layouts and a Direct2D
-HWND render target, with an `ID2D1DCRenderTarget` software fallback.
-Language-bar icons and document composition use separate paths. The TSF target
-links Windows `d2d1` and `dwrite`.
+The nonactivating Win32 DirectWrite/Direct2D candidate popup serves as both the
+selectable native rendering mode and the automatic fallback path when the
+default server-side WebView skin renderer (`win11-fluent`, see
+[WebView candidate rendering and skins](windows-webview-skin-design.md)) is
+disabled, unavailable or exceeds its latency budget. It uses DirectWrite
+layouts and a Direct2D HWND render target, with an `ID2D1DCRenderTarget`
+software fallback. Language-bar icons and document composition use separate
+paths. The TSF target links Windows `d2d1` and `dwrite`.
 
 Window and graphics resources stay on the TSF owning thread, initialized lazily
 outside `DllMain`, with no background render thread or animation loop. Snapshots
@@ -145,8 +149,9 @@ and
     failure recovery for both vertical and horizontal layouts.
   - Covers three owner awareness modes, thread-state restoration, focus, owner
     lifetime, work-area bounds, dynamic vertical/horizontal switching, immediate
-    paint, device-loss retries, zero-sized per-monitor input sites and
-    child-edit overflow into top-level coordinates.
+    paint, device-loss retries, zero-sized per-monitor input sites, child-edit
+    overflow into top-level coordinates, and mouse hover highlighting,
+    left-click selection and wheel paging.
 - **`test_candidate_tsf`** (default CTest, in-memory `ITextStoreACP`, no Core or
   registration):
   - Covers `TS_E_NOLAYOUT` anchor retention, merged read-only layout sessions,
