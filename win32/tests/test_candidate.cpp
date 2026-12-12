@@ -85,6 +85,9 @@ struct CandidateWindowTestAccess {
             result = view.draw(view.dcTarget_, view.brush_);
         return result;
     }
+    static uint32_t hovered(const CandidateWindow &view) {
+        return view.hovered_;
+    }
     static void loseTarget(CandidateWindow &view) {
         view.finishPaint(D2DERR_RECREATE_TARGET);
     }
@@ -1414,6 +1417,76 @@ void themeTests(IWICImagingFactory *factory,
     }
     assert(SetThreadDpiAwarenessContext(previous));
 }
+
+void mouseInteractionTests(IWICImagingFactory *factory) {
+    const auto previous = SetThreadDpiAwarenessContext(
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    for (const auto layout : {fcitx::win32::ipc::CandidateLayout::Vertical,
+                              fcitx::win32::ipc::CandidateLayout::Horizontal}) {
+        fcitx::CandidateWindow view;
+        gSimulatedTheme = fcitx::CandidateWindow::ThemeMode::Light;
+        Access::setThemeDetector(view, &simulatedThemeDetector);
+        std::vector<uint32_t> selectedClicks;
+        std::vector<bool> pageClicks;
+        view.setCallbacks({
+            [&](uint32_t idx) { selectedClicks.push_back(idx); },
+            [&](bool next) { pageClicks.push_back(next); },
+        });
+        auto reply = fixture();
+        reply.candidateLayout = layout;
+        reply.selected = 1;
+        view.show(reply, nullptr, {160, 160, 161, 180});
+        assert(view.visible());
+        const auto window = Access::window(view);
+        const auto dpi = GetDpiForWindow(window);
+        assert(SendMessageW(window, WM_MOUSEACTIVATE, 0, 0) == MA_NOACTIVATE);
+        assert(Access::hovered(view) == UINT32_MAX);
+
+        auto itemCenter = [&](size_t index) -> POINT {
+            const auto b = Access::bounds(view, index);
+            const auto scale = static_cast<float>(dpi) / 96.f;
+            return {static_cast<LONG>(std::lround((b.left + b.right) * 0.5f * scale)),
+                    static_cast<LONG>(std::lround((b.top + b.bottom) * 0.5f * scale))};
+        };
+
+        // Hover over candidate 0 (unselected) updates hovered index & renders hover fill.
+        const POINT pt0 = itemCenter(0);
+        const POINT pt2 = itemCenter(2);
+        SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(pt0.x, pt0.y));
+        assert(Access::hovered(view) == 0);
+        auto renderedHover = Access::render(view, factory);
+        auto hoverStrip = dipRectToPixels(Access::bounds(view, 0), dpi, 2);
+        hoverStrip.bottom = std::min(hoverStrip.bottom, hoverStrip.top + 3);
+        const auto light = fcitx::CandidateWindow::paletteForTheme(
+            fcitx::CandidateWindow::ThemeMode::Light);
+        assert(matchingPixels(renderedHover, hoverStrip, light.hover) > 0);
+
+        // Press on item 0, drag to item 2 and release -> must NOT select.
+        SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt0.x, pt0.y));
+        SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(pt2.x, pt2.y));
+        assert(selectedClicks.empty());
+
+        // Press and release on item 2 -> selects item 2.
+        SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt2.x, pt2.y));
+        SendMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(pt2.x, pt2.y));
+        assert(selectedClicks.size() == 1 && selectedClicks.back() == 2);
+
+        // Mouse leave clears hover state.
+        SendMessageW(window, WM_MOUSELEAVE, 0, 0);
+        assert(Access::hovered(view) == UINT32_MAX);
+
+        // Wheel down -> next page; wheel up -> prev page; partial delta accumulates.
+        SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, -60), 0);
+        assert(pageClicks.empty());
+        SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, -60), 0);
+        assert(pageClicks.size() == 1 && pageClicks.back() == true);
+        SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        assert(pageClicks.size() == 2 && pageClicks.back() == false);
+
+        view.hide();
+    }
+    assert(SetThreadDpiAwarenessContext(previous));
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1434,6 +1507,7 @@ int main(int argc, char **argv) {
         fallbackTests(factory);
         inputSiteWindowTests();
         childExtentWindowTest();
+        mouseInteractionTests(factory);
         if (!directory.empty()) {
             preview(factory, directory);
         }

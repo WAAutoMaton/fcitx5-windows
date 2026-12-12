@@ -49,6 +49,10 @@ class WindowsRenderCoordinator {
     void publishCandidateUpdate(uint64_t clientId, uint64_t contextId,
                                 const ipc::KeyReply &reply, bool force = false);
     void publishCandidateClear(uint64_t clientId, uint64_t contextId);
+    void publishCandidateHover(uint64_t clientId, uint64_t contextId,
+                               uint64_t candidateGeneration,
+                               ipc::CandidateHoverTarget target, uint32_t index,
+                               uint32_t hoverSerial);
     void invalidatePublishedVisual();
 
     static bool detectWebView2Runtime();
@@ -109,6 +113,7 @@ class WindowsRenderCoordinator {
     std::deque<ipc::Frame> controlQueue_;
     std::optional<ipc::RendererUpdateCandidatesMsg> latestCandidateUpdate_;
     std::optional<ipc::RendererClearCandidatesMsg> latestCandidateClear_;
+    std::optional<ipc::RendererHoverCandidateMsg> latestCandidateHover_;
     std::optional<PublishedVisualState> lastPublishedVisual_;
     bool configDirty_ = false;
 

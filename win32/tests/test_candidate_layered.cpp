@@ -172,8 +172,34 @@ void testStandaloneLayeredWindow() {
     meta.contentInsetTopPx = 10;
     meta.contentInsetRightPx = 12;
     meta.contentInsetBottomPx = 16;
+    meta.hitFlags = ipc::kRenderHitPrevEnabled | ipc::kRenderHitNextEnabled |
+                    ipc::kRenderHitHoverSupported;
+    meta.candidateRectCount = 2;
+    meta.candidateRects[0] = {16, 14, 96, 54};
+    meta.candidateRects[1] = {98, 14, 164, 54};
+    meta.prevPageRect = {168, 14, 186, 54};
+    meta.nextPageRect = {188, 14, 206, 54};
 
-    const auto pixels = makePremultipliedFrame(220, 80, 40, 120, 200, 220);
+    std::vector<uint32_t> clickedCandidates;
+    std::vector<bool> pageActions;
+    std::vector<std::pair<ipc::CandidateHoverTarget, uint32_t>> hoverEvents;
+    window.setCallbacks({
+        [&](uint32_t idx) { clickedCandidates.push_back(idx); },
+        [&](bool next) { pageActions.push_back(next); },
+        [&](ipc::CandidateHoverTarget target, uint32_t idx) {
+            hoverEvents.emplace_back(target, idx);
+        },
+    });
+
+    auto pixels = makePremultipliedFrame(220, 80, 40, 120, 200, 220);
+    // Mark an outer shadow patch (excluding (0, 0) verified below) as transparent.
+    for (uint32_t y = 2; y < 10; ++y) {
+        for (uint32_t x = 2; x < 12; ++x) {
+            const size_t idx = (static_cast<size_t>(y) * 220U + x) * 4U;
+            pixels[idx + 0] = pixels[idx + 1] = pixels[idx + 2] = 0;
+            pixels[idx + 3] = 0;
+        }
+    }
     RECT anchor{200, 180, 220, 200};
     assert(window.show(meta, pixels.data(), nullptr, anchor));
     assert(window.visible());
@@ -197,6 +223,58 @@ void testStandaloneLayeredWindow() {
     // shadow window starts at (200 - 12, 200 - 10) = (188, 190).
     assert(winRect.left == 188);
     assert(winRect.top == 190);
+
+    // Outer transparent shadow corner passes through; interactive panel returns HTCLIENT.
+    assert(SendMessageW(hwnd, WM_NCHITTEST, 0,
+                        MAKELPARAM(winRect.left + 4, winRect.top + 4)) ==
+           HTTRANSPARENT);
+    assert(SendMessageW(hwnd, WM_NCHITTEST, 0,
+                        MAKELPARAM(winRect.left + 40, winRect.top + 30)) ==
+           HTCLIENT);
+
+    // Hover events fire when moving across candidate, paging button, and leaving.
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(40, 30));
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(45, 32)); // same target -> dedup
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(195, 30));
+    SendMessageW(hwnd, WM_MOUSELEAVE, 0, 0);
+    assert(hoverEvents.size() == 3);
+    assert(hoverEvents[0].first == ipc::CandidateHoverTarget::Candidate &&
+           hoverEvents[0].second == 0);
+    assert(hoverEvents[1].first == ipc::CandidateHoverTarget::NextPage);
+    assert(hoverEvents[2].first == ipc::CandidateHoverTarget::None);
+
+    // Click candidate 1, prev button, next button, and drag-out cancellation.
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(40, 30));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(120, 30));
+    assert(clickedCandidates.empty());
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(120, 30));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(120, 30));
+    assert(clickedCandidates.size() == 1 && clickedCandidates.back() == 1);
+
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(176, 30));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(176, 30));
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(196, 30));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(196, 30));
+    assert(pageActions.size() == 2 && pageActions[0] == false &&
+           pageActions[1] == true);
+
+    // Mouse wheel triggers paging.
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+    SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    assert(pageActions.size() == 4 && pageActions[2] == true &&
+           pageActions[3] == false);
+
+    // Skin without hover support and disabled prev button suppresses hover & prev click.
+    hoverEvents.clear();
+    pageActions.clear();
+    meta.hitFlags = ipc::kRenderHitNextEnabled;
+    meta.candidateGeneration = 3;
+    assert(window.show(meta, pixels.data(), nullptr, anchor));
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(40, 30));
+    assert(hoverEvents.empty());
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(176, 30));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(176, 30));
+    assert(pageActions.empty());
 
     const uint8_t *bits = LayeredAccess::dibBits(window);
     assert(bits != nullptr);
@@ -485,6 +563,24 @@ void testTsfAsyncWakeupAndFallback() {
     assert(!Access::budgetFallback(*tsf));
     assert(webWindow.presentedRevision() == 14);
     assert(Access::budgetSamples(*tsf) == 2);
+
+    // Case 8b: Hover frame update (same revision/generation, incremented
+    // hoverSerial) repaints layered window without consuming fallback budget.
+    ipc::RenderedFrameMetadata m14Hover = m14;
+    m14Hover.hoverSerial = 1;
+    m14Hover.hitFlags = ipc::kRenderHitHoverSupported;
+    m14Hover.hoverTargetKind =
+        static_cast<uint8_t>(ipc::CandidateHoverTarget::Candidate);
+    m14Hover.hoverTargetIndex = 1;
+    const auto pxHover = makePremultipliedFrame(240, 80, 10, 200, 40, 255);
+    assert(writer.publish(m14Hover, pxHover.data(), m14Hover.strideBytes));
+    pump(30);
+    assert(webWindow.visible() && !dwWindow.visible());
+    assert(!Access::budgetFallback(*tsf));
+    assert(Access::budgetSamples(*tsf) == 2);
+    assert(LayeredAccess::dibBits(webWindow)[0] == 10 &&
+           LayeredAccess::dibBits(webWindow)[1] == 200 &&
+           LayeredAccess::dibBits(webWindow)[2] == 40);
 
     // Case 9: Switching render mode to DirectWrite immediately hides WebView.
     Reply r16 = r15Poll;

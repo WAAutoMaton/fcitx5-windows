@@ -3,6 +3,7 @@
 #include "dpiawareness.h"
 #include <algorithm>
 #include <cstring>
+#include <windowsx.h>
 
 namespace fcitx {
 namespace {
@@ -304,11 +305,19 @@ bool LayeredCandidateWindow::show(
     SetWindowPos(window_, HWND_TOPMOST, dst.x, dst.y, sizeWnd.cx, sizeWnd.cy,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
+    const bool sameCandidateSet =
+        hasFrame_ &&
+        lastMeta_.candidateGeneration == meta.candidateGeneration &&
+        lastMeta_.skinRevision == meta.skinRevision;
     anchor_ = physical;
     lastMeta_ = meta;
     hasFrame_ = true;
     presentedRevision_ = meta.revision;
     presentedSkinRevision_ = meta.skinRevision;
+    if (!sameCandidateSet) {
+        hovered_ = {};
+        pressed_ = {};
+    }
     return true;
 }
 
@@ -345,6 +354,142 @@ void LayeredCandidateWindow::hide() {
         ShowWindow(window_, SW_HIDE);
     }
     hasFrame_ = false;
+    hovered_ = {};
+    pressed_ = {};
+    trackingMouse_ = false;
+    wheelDelta_ = 0;
+}
+
+LayeredCandidateWindow::HitResult LayeredCandidateWindow::hitTest(int xPx,
+                                                                  int yPx) const {
+    if (!hasFrame_ || xPx < 0 || yPx < 0 ||
+        static_cast<uint32_t>(xPx) >= lastMeta_.widthPx ||
+        static_cast<uint32_t>(yPx) >= lastMeta_.heightPx) {
+        return {};
+    }
+    if ((lastMeta_.hitFlags & win32::ipc::kRenderHitPrevEnabled) != 0 &&
+        lastMeta_.prevPageRect.contains(xPx, yPx)) {
+        return {win32::ipc::CandidateHoverTarget::PrevPage, 0};
+    }
+    if ((lastMeta_.hitFlags & win32::ipc::kRenderHitNextEnabled) != 0 &&
+        lastMeta_.nextPageRect.contains(xPx, yPx)) {
+        return {win32::ipc::CandidateHoverTarget::NextPage, 0};
+    }
+    const uint32_t count =
+        std::min<uint32_t>(lastMeta_.candidateRectCount,
+                           win32::ipc::kMaxRenderHitCandidates);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (lastMeta_.candidateRects[i].contains(xPx, yPx)) {
+            return {win32::ipc::CandidateHoverTarget::Candidate, i};
+        }
+    }
+    return {};
+}
+
+bool LayeredCandidateWindow::pointInInteractivePanel(int xPx, int yPx) const {
+    if (!hasFrame_ || xPx < 0 || yPx < 0 ||
+        static_cast<uint32_t>(xPx) >= lastMeta_.widthPx ||
+        static_cast<uint32_t>(yPx) >= lastMeta_.heightPx) {
+        return false;
+    }
+    if (hitTest(xPx, yPx).target != win32::ipc::CandidateHoverTarget::None)
+        return true;
+    const int32_t panelLeft = std::max<int32_t>(0, lastMeta_.contentInsetLeftPx);
+    const int32_t panelTop = std::max<int32_t>(0, lastMeta_.contentInsetTopPx);
+    const int32_t panelRight =
+        std::max<int32_t>(panelLeft,
+                          static_cast<int32_t>(lastMeta_.widthPx) -
+                              std::max<int32_t>(0, lastMeta_.contentInsetRightPx));
+    const int32_t panelBottom =
+        std::max<int32_t>(panelTop,
+                          static_cast<int32_t>(lastMeta_.heightPx) -
+                              std::max<int32_t>(0, lastMeta_.contentInsetBottomPx));
+    if (xPx < panelLeft || xPx >= panelRight || yPx < panelTop ||
+        yPx >= panelBottom) {
+        return false;
+    }
+    if (dibBits_ && static_cast<uint32_t>(xPx) < dibCapWidth_ &&
+        static_cast<uint32_t>(yPx) < dibCapHeight_) {
+        const size_t offset =
+            (static_cast<size_t>(yPx) * dibCapWidth_ + static_cast<size_t>(xPx)) *
+            4U;
+        if (dibBits_[offset + 3] < 16)
+            return false;
+    }
+    return true;
+}
+
+void LayeredCandidateWindow::updateHover(HitResult hit) {
+    if (hit == hovered_)
+        return;
+    hovered_ = hit;
+    if ((lastMeta_.hitFlags & win32::ipc::kRenderHitHoverSupported) != 0 &&
+        callbacks_.onHover) {
+        callbacks_.onHover(hit.target, hit.index);
+    }
+}
+
+void LayeredCandidateWindow::handleMouseMove(int xPx, int yPx) {
+    if (!trackingMouse_ && window_) {
+        TRACKMOUSEEVENT tme{sizeof(TRACKMOUSEEVENT), TME_LEAVE, window_, 0};
+        if (TrackMouseEvent(&tme))
+            trackingMouse_ = true;
+    }
+    updateHover(hitTest(xPx, yPx));
+}
+
+void LayeredCandidateWindow::handleMouseLeave() {
+    trackingMouse_ = false;
+    pressed_ = {};
+    updateHover({});
+}
+
+void LayeredCandidateWindow::handleLeftButtonDown(int xPx, int yPx) {
+    const HitResult hit = hitTest(xPx, yPx);
+    pressed_ = hit;
+    updateHover(hit);
+}
+
+void LayeredCandidateWindow::handleLeftButtonUp(int xPx, int yPx) {
+    const HitResult pressed = pressed_;
+    pressed_ = {};
+    if (pressed.target == win32::ipc::CandidateHoverTarget::None)
+        return;
+    const HitResult hit = hitTest(xPx, yPx);
+    if (hit != pressed)
+        return;
+    switch (hit.target) {
+    case win32::ipc::CandidateHoverTarget::Candidate:
+        if (callbacks_.onSelectCandidate)
+            callbacks_.onSelectCandidate(hit.index);
+        break;
+    case win32::ipc::CandidateHoverTarget::PrevPage:
+        if (callbacks_.onPage)
+            callbacks_.onPage(false);
+        break;
+    case win32::ipc::CandidateHoverTarget::NextPage:
+        if (callbacks_.onPage)
+            callbacks_.onPage(true);
+        break;
+    case win32::ipc::CandidateHoverTarget::None:
+        break;
+    }
+}
+
+void LayeredCandidateWindow::handleMouseWheel(int delta) {
+    if (!delta || !callbacks_.onPage)
+        return;
+    if ((wheelDelta_ > 0 && delta < 0) || (wheelDelta_ < 0 && delta > 0)) {
+        wheelDelta_ = 0;
+    }
+    wheelDelta_ += delta;
+    if (wheelDelta_ >= WHEEL_DELTA) {
+        wheelDelta_ = 0;
+        callbacks_.onPage(false);
+    } else if (wheelDelta_ <= -WHEEL_DELTA) {
+        wheelDelta_ = 0;
+        callbacks_.onPage(true);
+    }
 }
 
 LRESULT CALLBACK LayeredCandidateWindow::windowProc(HWND window, UINT message,
@@ -361,12 +506,56 @@ LRESULT CALLBACK LayeredCandidateWindow::windowProc(HWND window, UINT message,
         return MA_NOACTIVATE;
     }
     if (message == WM_NCHITTEST) {
-        return HTTRANSPARENT;
+        if (!self || !self->hasFrame_)
+            return HTTRANSPARENT;
+        POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        if (!ScreenToClient(window, &pt))
+            return HTTRANSPARENT;
+        return self->pointInInteractivePanel(pt.x, pt.y) ? HTCLIENT
+                                                         : HTTRANSPARENT;
     }
-    if (self && message == WM_NCDESTROY) {
-        self->window_ = nullptr;
-        self->hasFrame_ = false;
-        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    if (self) {
+        switch (message) {
+        case WM_MOUSEMOVE:
+            self->handleMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_MOUSELEAVE:
+            self->handleMouseLeave();
+            return 0;
+        case WM_LBUTTONDOWN:
+            self->handleLeftButtonDown(GET_X_LPARAM(lParam),
+                                       GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_LBUTTONUP:
+            self->handleLeftButtonUp(GET_X_LPARAM(lParam),
+                                     GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_MOUSEWHEEL:
+            self->handleMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam));
+            return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lParam) == HTCLIENT) {
+                POINT pt{};
+                bool interactive = false;
+                if (GetCursorPos(&pt) && ScreenToClient(window, &pt)) {
+                    interactive = self->hitTest(pt.x, pt.y).target !=
+                                  win32::ipc::CandidateHoverTarget::None;
+                }
+                SetCursor(LoadCursorW(
+                    nullptr, MAKEINTRESOURCEW(interactive ? 32649 : 32512)));
+                return TRUE;
+            }
+            break;
+        case WM_NCDESTROY:
+            self->window_ = nullptr;
+            self->hasFrame_ = false;
+            self->hovered_ = {};
+            self->pressed_ = {};
+            self->trackingMouse_ = false;
+            self->wheelDelta_ = 0;
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            break;
+        }
     }
     return DefWindowProcW(window, message, wParam, lParam);
 }

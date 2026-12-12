@@ -23,6 +23,7 @@ enum class RendererMessageType : uint16_t {
     UnbindClient = 1005,
     UpdateCandidates = 1006,
     ClearCandidates = 1007,
+    HoverCandidate = 1008,
 };
 
 struct RendererHelloMsg {
@@ -75,6 +76,16 @@ struct RendererClearCandidatesMsg {
     uint64_t clientId = 0;
     uint64_t contextId = 0;
     bool operator==(const RendererClearCandidatesMsg &) const = default;
+};
+
+struct RendererHoverCandidateMsg {
+    uint64_t clientId = 0;
+    uint64_t contextId = 0;
+    uint64_t candidateGeneration = 0;
+    CandidateHoverTarget target = CandidateHoverTarget::None;
+    uint32_t index = 0;
+    uint32_t hoverSerial = 0;
+    bool operator==(const RendererHoverCandidateMsg &) const = default;
 };
 
 inline Frame makeRendererFrame(RendererMessageType type,
@@ -265,6 +276,40 @@ decodeRendererClearCandidates(const std::vector<uint8_t> &payload,
     RendererClearCandidatesMsg result;
     if (!reader.u64(result.clientId) || !reader.u64(result.contextId) ||
         reader.remaining())
+        return false;
+    message = result;
+    return true;
+}
+
+inline std::vector<uint8_t>
+encodeRendererHoverCandidate(const RendererHoverCandidateMsg &message) {
+    Writer writer;
+    writer.u64(message.clientId);
+    writer.u64(message.contextId);
+    writer.u64(message.candidateGeneration);
+    writer.u8(static_cast<uint8_t>(message.target));
+    writer.u32(message.index);
+    writer.u32(message.hoverSerial);
+    return writer.take();
+}
+
+inline bool
+decodeRendererHoverCandidate(const std::vector<uint8_t> &payload,
+                             RendererHoverCandidateMsg &message) {
+    Reader reader(payload.data(), payload.size());
+    RendererHoverCandidateMsg result;
+    uint8_t target = 0;
+    if (!reader.u64(result.clientId) || !reader.u64(result.contextId) ||
+        !reader.u64(result.candidateGeneration) || !reader.u8(target) ||
+        !reader.u32(result.index) || !reader.u32(result.hoverSerial) ||
+        reader.remaining() || !result.clientId || !result.contextId ||
+        !result.candidateGeneration)
+        return false;
+    result.target = static_cast<CandidateHoverTarget>(target);
+    if (!validCandidateHoverTarget(result.target))
+        return false;
+    if (result.target == CandidateHoverTarget::Candidate &&
+        result.index >= kMaxCandidates)
         return false;
     message = result;
     return true;

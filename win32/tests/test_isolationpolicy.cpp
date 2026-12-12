@@ -57,6 +57,7 @@ int main() {
     assert(ipc::restrictedRequestAllowed(ipc::MessageType::OpenSettings));
     assert(
         ipc::restrictedRequestAllowed(ipc::MessageType::AttachRenderChannel));
+    assert(ipc::restrictedRequestAllowed(ipc::MessageType::HoverCandidate));
     assert(!ipc::restrictedRequestAllowed(ipc::MessageType::GetSkins));
     assert(!(ipc::kInputPipeAccess & FILE_CREATE_PIPE_INSTANCE));
 }

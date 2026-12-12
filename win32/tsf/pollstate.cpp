@@ -97,6 +97,12 @@ LRESULT CALLBACK Tsf::messageWindowProc(HWND window, UINT message,
         self->Release();
         return 0;
     }
+    if (self && message == kCandidateHoverMessage) {
+        self->AddRef();
+        self->processCandidateHover();
+        self->Release();
+        return 0;
+    }
     if (self && message == LangBarItem::kToggleMessage) {
         self->AddRef();
         self->toggleMode();

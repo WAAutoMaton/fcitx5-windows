@@ -4,7 +4,7 @@
 
 ## 设计目标与当前基线
 
-当前基线升级为 IPC **v18**、`conf/windows-ui.conf` **v5**，在保留 TSF 进程内 DirectWrite/Direct2D 自绘候选窗（见 [候选渲染](windows-candidate-rendering.md) 与 [设置设计](windows-settings-design.md)）的基础上提供以下能力：
+当前基线升级为 IPC **v19**、`conf/windows-ui.conf` **v5**，在保留 TSF 进程内 DirectWrite/Direct2D 自绘候选窗（见 [候选渲染](windows-candidate-rendering.md) 与 [设置设计](windows-settings-design.md)）的基础上提供以下能力：
 
 1. **单实例服务端渲染（SSR）**：WebView 渲染集中于当前用户会话的单一进程中执行；各宿主进程内的 x86/x64 TSF DLL 不加载浏览器运行库，仅通过共享内存接收已合成的预乘 BGRA 位图并提交上屏。
 2. **复用前端与兼容皮肤生态**：直接复用 `fcitx-contrib/fcitx5-webview` 的前端渲染层（DOM 结构、SCSS 基线与 `globalThis.fcitx` 接口），重写 Windows 离屏宿主层，兼容 `fcitx5-macos`（`fcitx5-theme-collection`）与 `fcitx5-js` 皮肤包及自定义 CSS。
@@ -85,10 +85,11 @@ struct alignas(64) SharedFrameSlotHeader {
 
 现有 DirectWrite 候选窗使用不透明矩形 `ID2D1HwndRenderTarget`，无法呈现 WebView 皮肤的圆角外透明区域、CSS `box-shadow` 半透明阴影及异形装饰挂件。WebView 模式下 TSF 侧采用分层窗口上屏路径：
 
-1. **窗口样式**：使用 `WS_POPUP` 配合 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED`，并在 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE` 保持宿主输入焦点。
-2. **读取与边界校验**：帧事件触发后（合并投递至 TSF 所属线程），读取 `latestSlot` 并按 Seqlock 校验前后 `sequence` 一致且为偶数；严格验证 `contextId` 与当前焦点、`candidateGeneration` 与最新已应用快照一致，同时校验 `widthPx`、`heightPx`、`strideBytes`、`pixelOffsetBytes + pixelByteCount` 均未越出映射视图大小。
-3. **锚点对齐与工作区裁剪**：定位时以“扣除 `contentInsetLeftPx / contentInsetTopPx` 后的面板主体左上角”对齐 TSF `GetTextExt` 转换后的物理光标锚点，使外发光/阴影自然向外延伸而不推偏候选文字；主体矩形按显示器工作区边界与上下翻转策略修正（复用现有 PMv2 DPI 与多屏定位规则）。
-4. **单次系统调用上屏**：将校验后的预乘 BGRA8 像素拷入预分配复用的本地 `DIBSection`，调用 `UpdateLayeredWindow(window_, screenDc, &windowPos, &windowSize, memDc, &origin, 0, &blendPreMultiplied, ULW_ALPHA)` 直接交由 DWM 合成。该路径无需在每个宿主进程内初始化 D3D11 设备，在桌面、x86、UAC、Sandboxie、AppContainer、RDP 与软件渲染环境下表现一致。
+1. **窗口样式与命中穿透**：使用 `WS_POPUP` 配合 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED`，在 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE` 保持宿主输入焦点。`WM_NCHITTEST` 对面板主体与有效命中区域返回 `HTCLIENT`，对外围透明阴影及透明圆角区域返回 `HTTRANSPARENT`。
+2. **鼠标交互与悬停高亮**：每帧共享内存槽原子携带候选项、上一页/下一页按钮的相对物理像素命中区域与皮肤能力标志（`prevEnabled`、`nextEnabled`、`hoverSupported`）。TSF 端处理左键点击选词（`CandidateAction::Finalize`）、点击启用的皮肤翻页按钮及滚轮翻页（`CandidateAction::PagePrev` / `PageNext`）；当皮肤启用悬停行为（`HoverBehavior` 为 `Add` 或 `Move`）时，仅在命中项切换或鼠标移出时通过 `HoverCandidate` 经 Core 转发给 Renderer 刷新悬停帧（以 `hoverSerial` 标识，不计入超时回退预算）。
+3. **读取与边界校验**：帧事件触发后（合并投递至 TSF 所属线程），读取 `latestSlot` 并按 Seqlock 校验前后 `sequence` 一致且为偶数；严格验证 `contextId` 与当前焦点、`candidateGeneration` 与最新已应用快照一致，同时校验 `widthPx`、`heightPx`、`strideBytes`、`pixelOffsetBytes + pixelByteCount` 均未越出映射视图大小。
+4. **锚点对齐与工作区裁剪**：定位时以“扣除 `contentInsetLeftPx / contentInsetTopPx` 后的面板主体左上角”对齐 TSF `GetTextExt` 转换后的物理光标锚点，使外发光/阴影自然向外延伸而不推偏候选文字；主体矩形按显示器工作区边界与上下翻转策略修正（复用现有 PMv2 DPI 与多屏定位规则）。
+5. **单次系统调用上屏**：将校验后的预乘 BGRA8 像素拷入预分配复用的本地 `DIBSection`，调用 `UpdateLayeredWindow(window_, screenDc, &windowPos, &windowSize, memDc, &origin, 0, &blendPreMultiplied, ULW_ALPHA)` 直接交由 DWM 合成。该路径无需在每个宿主进程内初始化 D3D11 设备，在桌面、x86、UAC、Sandboxie、AppContainer、RDP 与软件渲染环境下表现一致。
 
 ---
 

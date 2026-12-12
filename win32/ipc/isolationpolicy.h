@@ -61,6 +61,7 @@ inline bool restrictedRequestAllowed(MessageType type) {
     case MessageType::OpenSettings:
     case MessageType::CandidateAction:
     case MessageType::AttachRenderChannel:
+    case MessageType::HoverCandidate:
         return true;
     default:
         return false;

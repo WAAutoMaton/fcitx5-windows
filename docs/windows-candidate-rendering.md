@@ -13,9 +13,10 @@ come from Core and rendering never commits text.
 
 Candidate data is published independently through TSF UIElement/Behavior.
 Host `BeginUIElement`/`Show` permission gates popup visibility; a missing HWND
-or unavailable layout preserves the host-readable snapshot. Host
-selection/finalize/abort actions are sent to Core with the original context and
-stable candidate generation. The popup itself supports keyboard selection only.
+or unavailable layout preserves the host-readable snapshot. Host selection/finalize/abort actions are sent to Core with the original context
+and stable candidate generation. The DirectWrite popup supports mouse hover
+highlighting, left-click candidate selection (press and release on the same item
+without activating the popup) and wheel paging (`PagePrev`/`PageNext`).
 See [modern UI policy](windows-modern-apps-design.md#候选-uielement-与自绘窗口).
 
 ## Typography and Layout
@@ -176,5 +177,5 @@ For the full CTest list and real engine probes, see
   dark/high-contrast themes and accessibility text scaling.
 - Real host UIElement rendering, host candidate actions and screen-reader
   integration.
-- Oversized candidate pages are height-clamped without scrolling; popup mouse
-  interaction and full accessibility remain pending.
+- Oversized candidate pages are height-clamped without scrolling; full
+  accessibility remains pending.

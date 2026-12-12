@@ -43,6 +43,16 @@ int main() {
     meta.contentInsetRightPx = 8;
     meta.contentInsetBottomPx = 10;
     meta.producedTickUs = 123456;
+    meta.hoverSerial = 5;
+    meta.hitFlags = kRenderHitPrevEnabled | kRenderHitNextEnabled |
+                    kRenderHitHoverSupported;
+    meta.hoverTargetKind = 1;
+    meta.hoverTargetIndex = 0;
+    meta.candidateRectCount = 2;
+    meta.prevPageRect = {2, 2, 10, 14};
+    meta.nextPageRect = {20, 2, 30, 14};
+    meta.candidateRects[0] = {4, 2, 16, 8};
+    meta.candidateRects[1] = {4, 8, 16, 14};
 
     std::vector<uint8_t> pixels(32 * 16 * 4);
     for (size_t i = 0; i < pixels.size(); ++i)
@@ -56,8 +66,21 @@ int main() {
     assert(!reader.readMatching(102, 7, readMeta, readPixels));
     assert(!reader.readMatching(101, 8, readMeta, readPixels));
     assert(reader.readMatching(101, 7, readMeta, readPixels));
+    const RenderHitRect expectedPrev{2, 2, 10, 14};
+    const RenderHitRect expectedNext{20, 2, 30, 14};
+    const RenderHitRect expectedCand0{4, 2, 16, 8};
+    const RenderHitRect expectedCand1{4, 8, 16, 14};
     assert(readMeta.widthPx == 32 && readMeta.heightPx == 16 &&
            readMeta.contentInsetLeftPx == 8 && readMeta.contentInsetTopPx == 6 &&
+           readMeta.hoverSerial == 5 &&
+           readMeta.hitFlags == (kRenderHitPrevEnabled | kRenderHitNextEnabled |
+                                 kRenderHitHoverSupported) &&
+           readMeta.hoverTargetKind == 1 && readMeta.hoverTargetIndex == 0 &&
+           readMeta.candidateRectCount == 2 &&
+           readMeta.prevPageRect == expectedPrev &&
+           readMeta.nextPageRect == expectedNext &&
+           readMeta.candidateRects[0] == expectedCand0 &&
+           readMeta.candidateRects[1] == expectedCand1 &&
            readPixels == pixels);
 
     // Concurrent lock-free stress across the triple buffer.

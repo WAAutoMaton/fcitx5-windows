@@ -107,7 +107,7 @@ $text-content-size: 24px; /* compromise to 🀄's height */
       color: $text-color;
     }
 
-    .fcitx-candidate:not(.fcitx-highlighted):hover:not(:active) .fcitx-text {
+    .fcitx-candidate:not(.fcitx-highlighted):is(:hover, .fcitx-ssr-hover):not(:active) .fcitx-text {
       color: $text-hover-color;
     }
 
@@ -119,7 +119,7 @@ $text-content-size: 24px; /* compromise to 🀄's height */
       color: $label-color;
     }
 
-    .fcitx-candidate:not(.fcitx-highlighted):hover { // Same for hover and press.
+    .fcitx-candidate:not(.fcitx-highlighted):is(:hover, .fcitx-ssr-hover) { // Same for hover and press.
       .fcitx-label {
         color: $label-hover-color;
       }
@@ -130,11 +130,11 @@ $text-content-size: 24px; /* compromise to 🀄's height */
     }
 
     .fcitx-mousemoved {
-      .fcitx-highlighted:hover:not(:active) .fcitx-hoverable-inner {
+      .fcitx-highlighted:is(:hover, .fcitx-ssr-hover):not(:active) .fcitx-hoverable-inner {
         background-color: $highlight-hover-color;
       }
 
-      .fcitx-hoverable:not(.fcitx-highlighted):hover:not(:active) .fcitx-hoverable-inner {
+      .fcitx-hoverable:not(.fcitx-highlighted):is(:hover, .fcitx-ssr-hover):not(:active) .fcitx-hoverable-inner {
         background-color: $hover-color;
       }
     }

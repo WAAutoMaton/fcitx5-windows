@@ -26,11 +26,16 @@
 #include <wrl/client.h>
 #include <wrl/event.h>
 
+#include <boost/property_tree/json_parser.hpp>
+#include <boost/property_tree/ptree.hpp>
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -249,6 +254,18 @@ class RendererApp {
     }
 
   private:
+    struct FrameLayoutEntry {
+        uint64_t rev48 = 0;
+        uint32_t skinRev24 = 0;
+        uint32_t dpi = 96;
+        uint8_t hitFlags = 0;
+        uint16_t candidateRectCount = 0;
+        ipc::RenderHitRect prevPageRect{};
+        ipc::RenderHitRect nextPageRect{};
+        std::array<ipc::RenderHitRect, ipc::kMaxRenderHitCandidates>
+            candidateRects{};
+    };
+
     static LRESULT CALLBACK hostWndProc(HWND hwnd, UINT message, WPARAM wParam,
                                         LPARAM lParam) {
         if (message == WM_NCCREATE) {
@@ -400,6 +417,7 @@ class RendererApp {
                         // Latest-wins coalescing: overwrite any unrendered update!
                         pendingUpdate_ = std::move(upd);
                         pendingClear_.reset();
+                        pendingHover_.reset();
                         wake = true;
                     }
                     break;
@@ -414,6 +432,19 @@ class RendererApp {
                             pendingUpdate_->contextId == clr.contextId) {
                             pendingUpdate_.reset();
                         }
+                        if (pendingHover_ &&
+                            pendingHover_->clientId == clr.clientId &&
+                            pendingHover_->contextId == clr.contextId) {
+                            pendingHover_.reset();
+                        }
+                        wake = true;
+                    }
+                    break;
+                }
+                case ipc::RendererMessageType::HoverCandidate: {
+                    ipc::RendererHoverCandidateMsg hov;
+                    if (ipc::decodeRendererHoverCandidate(frame.payload, hov)) {
+                        pendingHover_ = hov;
                         wake = true;
                     }
                     break;
@@ -738,6 +769,110 @@ class RendererApp {
         return S_OK;
     }
 
+    static ipc::RenderHitRect
+    parseHitRectNode(const boost::property_tree::ptree &node) {
+        int vals[4]{};
+        int i = 0;
+        for (const auto &entry : node) {
+            if (i >= 4)
+                break;
+            vals[i++] = entry.second.get_value<int>(0);
+        }
+        if (i != 4 || vals[2] <= vals[0] || vals[3] <= vals[1])
+            return {};
+        auto clamp16 = [](int v) -> int16_t {
+            return static_cast<int16_t>(std::clamp(v, 0, 32767));
+        };
+        return {clamp16(vals[0]), clamp16(vals[1]), clamp16(vals[2]),
+                clamp16(vals[3])};
+    }
+
+    void handleFrameLayoutMessage(const std::string &msg) {
+        try {
+            std::istringstream ss(msg);
+            boost::property_tree::ptree tree;
+            boost::property_tree::read_json(ss, tree);
+            if (tree.get<std::string>("type", "") != "frameLayout")
+                return;
+
+            FrameLayoutEntry entry;
+            const uint64_t genLow = tree.get<uint64_t>("genLow", 0);
+            const uint64_t genHigh = tree.get<uint64_t>("genHigh", 0);
+            entry.rev48 =
+                (genLow & 0xffffffffULL) | ((genHigh & 0xffffULL) << 32);
+            entry.skinRev24 = tree.get<uint32_t>("skinRev", 0) & 0xffffffU;
+            entry.dpi = tree.get<uint32_t>("dpi", 96);
+            if (tree.get<bool>("prevEnabled", false))
+                entry.hitFlags |= ipc::kRenderHitPrevEnabled;
+            if (tree.get<bool>("nextEnabled", false))
+                entry.hitFlags |= ipc::kRenderHitNextEnabled;
+            if (tree.get<bool>("hoverSupported", false))
+                entry.hitFlags |= ipc::kRenderHitHoverSupported;
+            if (const auto prev = tree.get_child_optional("prev"))
+                entry.prevPageRect = parseHitRectNode(*prev);
+            if (const auto next = tree.get_child_optional("next"))
+                entry.nextPageRect = parseHitRectNode(*next);
+            if (const auto cands = tree.get_child_optional("candidates")) {
+                uint16_t count = 0;
+                for (const auto &item : *cands) {
+                    if (count >= ipc::kMaxRenderHitCandidates)
+                        break;
+                    entry.candidateRects[count++] =
+                        parseHitRectNode(item.second);
+                }
+                entry.candidateRectCount = count;
+            }
+
+            for (auto &existing : layouts_) {
+                if (existing.rev48 == entry.rev48 &&
+                    existing.skinRev24 == entry.skinRev24 &&
+                    existing.dpi == entry.dpi) {
+                    existing = entry;
+                    nudgeCompositionIfUnpublished(entry);
+                    return;
+                }
+            }
+            if (layouts_.size() >= 8)
+                layouts_.pop_front();
+            layouts_.push_back(entry);
+            nudgeCompositionIfUnpublished(entry);
+        } catch (...) {
+        }
+    }
+
+    void nudgeCompositionIfUnpublished(const FrameLayoutEntry &entry) {
+        if (!activeCandidateUpdate_ || !nudgeVisual_)
+            return;
+        const auto &target = *activeCandidateUpdate_;
+        const uint64_t targetRev48 = target.revision & 0xffffffffffffULL;
+        const uint32_t targetDpi = std::clamp(target.dpi, 48U, 384U);
+        if (entry.rev48 != targetRev48 ||
+            entry.skinRev24 != (target.skinRevision & 0xffffffU) ||
+            entry.dpi != targetDpi) {
+            return;
+        }
+        if (lastPublishedClient_ == target.clientId &&
+            lastPublishedContext_ == target.contextId &&
+            lastPublishedRevision_ == target.revision &&
+            lastPublishedSkinRevision_ == target.skinRevision &&
+            lastPublishedHoverSerial_ == activeHoverSerial_) {
+            return;
+        }
+        nudgeToggle_ = !nudgeToggle_;
+        nudgeVisual_.Offset({nudgeToggle_ ? 1.0f : 0.0f, 0.0f, 0.0f});
+    }
+
+    const FrameLayoutEntry *findLayout(uint64_t rev48, uint32_t skinRev24,
+                                       uint32_t dpi) const {
+        for (auto it = layouts_.rbegin(); it != layouts_.rend(); ++it) {
+            if (it->rev48 == rev48 && it->skinRev24 == skinRev24 &&
+                it->dpi == dpi) {
+                return &(*it);
+            }
+        }
+        return nullptr;
+    }
+
     HRESULT
     onWebMessageReceived(ICoreWebView2WebMessageReceivedEventArgs *args) {
         LPWSTR rawMsg = nullptr;
@@ -746,7 +881,9 @@ class RendererApp {
         const std::string msg = wideToUtf8(rawMsg);
         CoTaskMemFree(rawMsg);
 
-        if (msg.find("\"ssrReady\"") != std::string::npos) {
+        if (msg.find("\"frameLayout\"") != std::string::npos) {
+            handleFrameLayoutMessage(msg);
+        } else if (msg.find("\"ssrReady\"") != std::string::npos) {
             ssrPageReady_ = true;
             applyCurrentSkin();
             drainIncomingQueue();
@@ -772,12 +909,19 @@ class RendererApp {
         webview_->ExecuteScript(script.c_str(), nullptr);
     }
 
+    void resetActiveHover() {
+        activeHoverTarget_ = ipc::CandidateHoverTarget::None;
+        activeHoverIndex_ = -1;
+        activeHoverSerial_ = 0;
+    }
+
     void drainIncomingQueue() {
         std::optional<ipc::RendererConfigureMsg> cfg;
         std::vector<ipc::RendererBindClientMsg> binds;
         std::vector<uint64_t> unbinds;
         std::optional<ipc::RendererUpdateCandidatesMsg> update;
         std::optional<ipc::RendererClearCandidatesMsg> clear;
+        std::optional<ipc::RendererHoverCandidateMsg> hover;
         {
             std::lock_guard<std::mutex> lock(queueMutex_);
             cfg = std::move(pendingConfig_);
@@ -788,6 +932,8 @@ class RendererApp {
             pendingUpdate_.reset();
             clear = std::move(pendingClear_);
             pendingClear_.reset();
+            hover = std::move(pendingHover_);
+            pendingHover_.reset();
         }
 
         for (uint64_t id : unbinds) {
@@ -795,6 +941,7 @@ class RendererApp {
             if (activeCandidateUpdate_ &&
                 activeCandidateUpdate_->clientId == id) {
                 activeCandidateUpdate_.reset();
+                resetActiveHover();
                 clearWebViewCandidates();
             }
         }
@@ -819,6 +966,8 @@ class RendererApp {
             configuredSkinId_ = cfg->activeSkinId;
             builtinSkinDir_ = fs::path(utf8ToWide(cfg->builtinSkinDir));
             userSkinDir_ = fs::path(utf8ToWide(cfg->userSkinDir));
+            resetActiveHover();
+            layouts_.clear();
             applyCurrentSkin();
         }
         if (clear) {
@@ -830,14 +979,53 @@ class RendererApp {
                 activeCandidateUpdate_->clientId == clear->clientId &&
                 activeCandidateUpdate_->contextId == clear->contextId) {
                 activeCandidateUpdate_.reset();
+                resetActiveHover();
                 clearWebViewCandidates();
             }
         }
         if (update) {
             activeCandidateUpdate_ = std::move(update);
+            resetActiveHover();
             if (ssrPageReady_ && webViewReady_) {
                 dispatchCandidateRender(*activeCandidateUpdate_);
             }
+        }
+        if (hover && activeCandidateUpdate_ &&
+            hover->clientId == activeCandidateUpdate_->clientId &&
+            hover->contextId == activeCandidateUpdate_->contextId &&
+            hover->candidateGeneration ==
+                activeCandidateUpdate_->candidateGeneration &&
+            ssrPageReady_ && webViewReady_) {
+            activeHoverTarget_ = hover->target;
+            activeHoverIndex_ =
+                hover->target == ipc::CandidateHoverTarget::Candidate
+                    ? static_cast<int32_t>(hover->index)
+                    : -1;
+            activeHoverSerial_ = hover->hoverSerial;
+            dispatchHoverRender(hover->target, hover->index,
+                                hover->hoverSerial);
+        }
+    }
+
+    void dispatchHoverRender(ipc::CandidateHoverTarget target, uint32_t index,
+                             uint32_t hoverSerial) {
+        if (!webview_ || !ssrPageReady_)
+            return;
+        const int signedIndex =
+            target == ipc::CandidateHoverTarget::Candidate
+                ? static_cast<int>(index)
+                : -1;
+        std::wstring script = L"window.fcitxSsrSetHover(";
+        script += std::to_wstring(static_cast<unsigned>(target));
+        script += L",";
+        script += std::to_wstring(signedIndex);
+        script += L",";
+        script += std::to_wstring(hoverSerial);
+        script += L");";
+        webview_->ExecuteScript(script.c_str(), nullptr);
+        if (nudgeVisual_) {
+            nudgeToggle_ = !nudgeToggle_;
+            nudgeVisual_.Offset({nudgeToggle_ ? 1.0f : 0.0f, 0.0f, 0.0f});
         }
     }
 
@@ -928,7 +1116,8 @@ class RendererApp {
         if (lastPublishedClient_ == target.clientId &&
             lastPublishedContext_ == target.contextId &&
             lastPublishedRevision_ == target.revision &&
-            lastPublishedSkinRevision_ == target.skinRevision) {
+            lastPublishedSkinRevision_ == target.skinRevision &&
+            lastPublishedHoverSerial_ == activeHoverSerial_) {
             return;
         }
 
@@ -971,9 +1160,14 @@ class RendererApp {
             return;
         const uint64_t expectedRev48 = target.revision & 0xffffffffffffULL;
         if (beacon.generationLow48 != expectedRev48 ||
-            beacon.dpi != clampedDpi) {
+            beacon.dpi != clampedDpi ||
+            beacon.flags != static_cast<uint8_t>(activeHoverSerial_ & 0xffU)) {
             return;
         }
+        const auto *layout = findLayout(
+            expectedRev48, target.skinRevision & 0xffffffU, clampedDpi);
+        if (!layout)
+            return;
         if (static_cast<uint32_t>(beacon.cropX) + beacon.cropW > desc.Width ||
             static_cast<uint32_t>(beacon.cropY) + beacon.cropH > desc.Height ||
             beacon.cropW > ipc::kRenderMaxWidth ||
@@ -1014,6 +1208,14 @@ class RendererApp {
         meta.contentInsetRightPx = beacon.insetRight;
         meta.contentInsetBottomPx = beacon.insetBottom;
         meta.producedTickUs = steadyMicros();
+        meta.hoverSerial = activeHoverSerial_;
+        meta.hitFlags = layout->hitFlags;
+        meta.hoverTargetKind = static_cast<uint8_t>(activeHoverTarget_);
+        meta.hoverTargetIndex = activeHoverIndex_;
+        meta.candidateRectCount = layout->candidateRectCount;
+        meta.prevPageRect = layout->prevPageRect;
+        meta.nextPageRect = layout->nextPageRect;
+        meta.candidateRects = layout->candidateRects;
 
         const bool published = poolIt->second->publish(
             meta, static_cast<const uint8_t *>(cropMap.pData),
@@ -1025,6 +1227,7 @@ class RendererApp {
             lastPublishedContext_ = target.contextId;
             lastPublishedRevision_ = target.revision;
             lastPublishedSkinRevision_ = target.skinRevision;
+            lastPublishedHoverSerial_ = activeHoverSerial_;
         }
     }
 
@@ -1112,10 +1315,16 @@ class RendererApp {
     std::vector<uint64_t> pendingUnbinds_;
     std::optional<ipc::RendererUpdateCandidatesMsg> pendingUpdate_;
     std::optional<ipc::RendererClearCandidatesMsg> pendingClear_;
+    std::optional<ipc::RendererHoverCandidateMsg> pendingHover_;
 
     std::unordered_map<uint64_t, std::unique_ptr<ipc::FramePoolWriter>>
         clientPools_;
     std::optional<ipc::RendererUpdateCandidatesMsg> activeCandidateUpdate_;
+    ipc::CandidateHoverTarget activeHoverTarget_ =
+        ipc::CandidateHoverTarget::None;
+    int32_t activeHoverIndex_ = -1;
+    uint32_t activeHoverSerial_ = 0;
+    std::deque<FrameLayoutEntry> layouts_;
     uint64_t configuredSkinRevision_ = 1;
     std::string configuredSkinId_{ipc::kDefaultSkinId};
     fs::path builtinSkinDir_ = skin::defaultBuiltinSkinDirectory();
@@ -1131,6 +1340,7 @@ class RendererApp {
     uint64_t lastPublishedContext_ = 0;
     uint64_t lastPublishedRevision_ = 0;
     uint64_t lastPublishedSkinRevision_ = 0;
+    uint32_t lastPublishedHoverSerial_ = 0;
 
     HMODULE coreMessaging_ = nullptr;
     ComPtr<ABI::Windows::System::IDispatcherQueueController>

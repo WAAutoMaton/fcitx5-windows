@@ -4,6 +4,7 @@
 #include "textutil.h"
 #include <algorithm>
 #include <cmath>
+#include <windowsx.h>
 
 namespace fcitx {
 namespace {
@@ -75,7 +76,10 @@ bool palettesEqual(const CandidateWindow::Palette &lhs,
            lhs.label == rhs.label && lhs.comment == rhs.comment &&
            lhs.highlightText == rhs.highlightText &&
            lhs.highlightLabel == rhs.highlightLabel &&
-           lhs.highlightComment == rhs.highlightComment;
+           lhs.highlightComment == rhs.highlightComment &&
+           lhs.hover == rhs.hover && lhs.hoverText == rhs.hoverText &&
+           lhs.hoverLabel == rhs.hoverLabel &&
+           lhs.hoverComment == rhs.hoverComment;
 }
 
 bool isHighContrastEnabled() {
@@ -164,6 +168,10 @@ CandidateWindow::Palette CandidateWindow::paletteForTheme(ThemeMode mode) {
             RGB(0xFF, 0xFF, 0xFF), // highlightText
             RGB(0xFF, 0xFF, 0xFF), // highlightLabel
             RGB(0xE0, 0xEE, 0xFF), // highlightComment
+            RGB(0x3D, 0x3D, 0x3D), // hover
+            RGB(0xFF, 0xFF, 0xFF), // hoverText
+            RGB(0xC8, 0xC8, 0xC8), // hoverLabel
+            RGB(0xB8, 0xB8, 0xB8), // hoverComment
         };
     case ThemeMode::HighContrast:
         return {
@@ -171,7 +179,9 @@ CandidateWindow::Palette CandidateWindow::paletteForTheme(ThemeMode mode) {
             GetSysColor(COLOR_HIGHLIGHT),     GetSysColor(COLOR_WINDOWTEXT),
             GetSysColor(COLOR_WINDOWTEXT),    GetSysColor(COLOR_GRAYTEXT),
             GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHTTEXT),
-            GetSysColor(COLOR_HIGHLIGHTTEXT),
+            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HOTLIGHT),
+            GetSysColor(COLOR_WINDOWTEXT),    GetSysColor(COLOR_WINDOWTEXT),
+            GetSysColor(COLOR_GRAYTEXT),
         };
     case ThemeMode::Light:
     default:
@@ -185,6 +195,10 @@ CandidateWindow::Palette CandidateWindow::paletteForTheme(ThemeMode mode) {
             RGB(0xFF, 0xFF, 0xFF), // highlightText
             RGB(0xFF, 0xFF, 0xFF), // highlightLabel
             RGB(0xE0, 0xEE, 0xFF), // highlightComment
+            RGB(0xE9, 0xE9, 0xE9), // hover
+            RGB(0x1B, 0x1B, 0x1B), // hoverText
+            RGB(0x5D, 0x5D, 0x5D), // hoverLabel
+            RGB(0x6E, 0x6E, 0x6E), // hoverComment
         };
     }
 }
@@ -223,6 +237,10 @@ void CandidateWindow::hide() {
                                              "popup_hide");
     }
     paintFailures_ = 0;
+    hovered_ = UINT32_MAX;
+    pressed_ = UINT32_MAX;
+    trackingMouse_ = false;
+    wheelDelta_ = 0;
 }
 
 bool CandidateWindow::initialize() {
@@ -342,6 +360,12 @@ bool CandidateWindow::updateRows(const PipeClient::KeyReply &reply) {
     rows_ = std::move(rows);
     candidateLayout_ = reply.candidateLayout;
     layoutDirty_ = layoutDirty_ || changed;
+    if (changed) {
+        hovered_ = UINT32_MAX;
+        pressed_ = UINT32_MAX;
+    } else if (hovered_ >= rows_.size()) {
+        hovered_ = UINT32_MAX;
+    }
     return true;
 }
 
@@ -732,6 +756,7 @@ HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
         const auto &bounds = placement.bounds;
         const auto rowHeight = bounds.bottom - bounds.top;
         const bool selected = index == selected_;
+        const bool hovered = !selected && index == hovered_;
         if (selected) {
             brush->SetColor(colorFromColorRef(palette_.highlight));
             const auto highlight =
@@ -739,6 +764,21 @@ HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
                            : D2D1::RectF(bounds.left + kBorder, bounds.top,
                                          bounds.right - kBorder, bounds.bottom);
             target->FillRectangle(highlight, brush);
+        } else if (hovered) {
+            const auto highlight =
+                horizontal ? bounds
+                           : D2D1::RectF(bounds.left + kBorder, bounds.top,
+                                         bounds.right - kBorder, bounds.bottom);
+            if (themeMode_ == ThemeMode::HighContrast) {
+                brush->SetColor(colorFromColorRef(palette_.highlight));
+                target->DrawRectangle(
+                    D2D1::RectF(highlight.left + .5f, highlight.top + .5f,
+                                highlight.right - .5f, highlight.bottom - .5f),
+                    brush, kBorder);
+            } else {
+                brush->SetColor(colorFromColorRef(palette_.hover));
+                target->FillRectangle(highlight, brush);
+            }
         }
         const auto &row = rows_[index];
         target->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_ALIASED);
@@ -753,11 +793,14 @@ HRESULT CandidateWindow::draw(ID2D1RenderTarget *target,
                 text.layout, brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         };
         draw(row.label, bounds.left + itemPaddingX,
-             selected ? palette_.highlightLabel : palette_.label);
+             selected ? palette_.highlightLabel
+                      : (hovered ? palette_.hoverLabel : palette_.label));
         draw(row.text, placement.textLeft,
-             selected ? palette_.highlightText : palette_.text);
+             selected ? palette_.highlightText
+                      : (hovered ? palette_.hoverText : palette_.text));
         draw(row.comment, placement.commentLeft,
-             selected ? palette_.highlightComment : palette_.comment);
+             selected ? palette_.highlightComment
+                      : (hovered ? palette_.hoverComment : palette_.comment));
         target->PopAxisAlignedClip();
     }
     brush->SetColor(colorFromColorRef(palette_.border));
@@ -803,6 +846,81 @@ void CandidateWindow::finishPaint(HRESULT result) {
     hide();
 }
 
+uint32_t CandidateWindow::hitTest(int xPx, int yPx) const {
+    if (placements_.empty() || rows_.empty())
+        return UINT32_MAX;
+    const float scale = static_cast<float>(dpi_ ? dpi_ : 96) / 96.f;
+    const float x = static_cast<float>(xPx) / scale;
+    const float y = static_cast<float>(yPx) / scale;
+    const size_t count = std::min(placements_.size(), rows_.size());
+    for (size_t i = 0; i < count; ++i) {
+        const auto &bounds = placements_[i].bounds;
+        if (x >= bounds.left && x < bounds.right && y >= bounds.top &&
+            y < bounds.bottom) {
+            return static_cast<uint32_t>(i);
+        }
+    }
+    return UINT32_MAX;
+}
+
+void CandidateWindow::setHovered(uint32_t index) {
+    if (index == hovered_)
+        return;
+    hovered_ = index;
+    if (window_ && IsWindowVisible(window_)) {
+        InvalidateRect(window_, nullptr, FALSE);
+        UpdateWindow(window_);
+    }
+}
+
+void CandidateWindow::handleMouseMove(int xPx, int yPx) {
+    if (!trackingMouse_ && window_) {
+        TRACKMOUSEEVENT tme{sizeof(TRACKMOUSEEVENT), TME_LEAVE, window_, 0};
+        if (TrackMouseEvent(&tme))
+            trackingMouse_ = true;
+    }
+    setHovered(hitTest(xPx, yPx));
+}
+
+void CandidateWindow::handleMouseLeave() {
+    trackingMouse_ = false;
+    pressed_ = UINT32_MAX;
+    setHovered(UINT32_MAX);
+}
+
+void CandidateWindow::handleLeftButtonDown(int xPx, int yPx) {
+    const uint32_t hit = hitTest(xPx, yPx);
+    pressed_ = hit;
+    setHovered(hit);
+}
+
+void CandidateWindow::handleLeftButtonUp(int xPx, int yPx) {
+    const uint32_t pressed = pressed_;
+    pressed_ = UINT32_MAX;
+    if (pressed == UINT32_MAX)
+        return;
+    const uint32_t hit = hitTest(xPx, yPx);
+    if (hit == pressed && hit < rows_.size() && callbacks_.onSelectCandidate) {
+        callbacks_.onSelectCandidate(hit);
+    }
+}
+
+void CandidateWindow::handleMouseWheel(int delta) {
+    if (!delta || !callbacks_.onPage)
+        return;
+    if ((wheelDelta_ > 0 && delta < 0) || (wheelDelta_ < 0 && delta > 0)) {
+        wheelDelta_ = 0;
+    }
+    wheelDelta_ += delta;
+    if (wheelDelta_ >= WHEEL_DELTA) {
+        wheelDelta_ = 0;
+        callbacks_.onPage(false);
+    } else if (wheelDelta_ <= -WHEEL_DELTA) {
+        wheelDelta_ = 0;
+        callbacks_.onPage(true);
+    }
+}
+
 LRESULT CALLBACK CandidateWindow::windowProc(HWND window, UINT message,
                                              WPARAM wParam, LPARAM lParam) {
     if (message == WM_NCCREATE) {
@@ -820,6 +938,35 @@ LRESULT CALLBACK CandidateWindow::windowProc(HWND window, UINT message,
         case WM_PAINT:
             self->paint();
             return 0;
+        case WM_MOUSEMOVE:
+            self->handleMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_MOUSELEAVE:
+            self->handleMouseLeave();
+            return 0;
+        case WM_LBUTTONDOWN:
+            self->handleLeftButtonDown(GET_X_LPARAM(lParam),
+                                       GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_LBUTTONUP:
+            self->handleLeftButtonUp(GET_X_LPARAM(lParam),
+                                     GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_MOUSEWHEEL:
+            self->handleMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam));
+            return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lParam) == HTCLIENT) {
+                POINT pt{};
+                bool overCandidate = false;
+                if (GetCursorPos(&pt) && ScreenToClient(window, &pt)) {
+                    overCandidate = self->hitTest(pt.x, pt.y) != UINT32_MAX;
+                }
+                SetCursor(LoadCursorW(
+                    nullptr, MAKEINTRESOURCEW(overCandidate ? 32649 : 32512)));
+                return TRUE;
+            }
+            break;
         case WM_TIMER:
             if (wParam == kPaintRetryTimer) {
                 KillTimer(window, kPaintRetryTimer);
@@ -881,6 +1028,10 @@ LRESULT CALLBACK CandidateWindow::windowProc(HWND window, UINT message,
             return 0;
         case WM_NCDESTROY:
             self->paintFailures_ = 0;
+            self->hovered_ = UINT32_MAX;
+            self->pressed_ = UINT32_MAX;
+            self->trackingMouse_ = false;
+            self->wheelDelta_ = 0;
             self->window_ = nullptr;
             self->discardTarget();
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
