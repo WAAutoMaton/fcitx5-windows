@@ -35,8 +35,11 @@
     "version": "1.8.260921001",
     "minimumPackageVersion": "8000.994.2142.0",
     "file": "WindowsAppRuntimeInstall-arm64.exe",
-    "url": "https://aka.ms/windowsappsdk/1.8/1.8.260921001/windowsappruntimeinstall-arm64.exe",
+    "url": "https://download.microsoft.com/download/5fdf980c-4029-4cd7-9931-aea1eafcd106/WindowsAppRuntimeInstall-arm64.exe",
+    "sha256": "03f25794a74f0881ddfc4a7c35082db1ba5a5a4d91b1fa755ac916eca880771f",
     "publisher": "Microsoft Corporation",
-    "verification": "Authenticode signature and ARM64 PE machine"
+    "installerArchitecture": "arm64",
+    "payloadArchitecture": "arm64",
+    "verification": "SHA256, Microsoft Authenticode signature, and ARM64 PE machine"
   }
 }

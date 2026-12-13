@@ -39,9 +39,6 @@ try {
     }
     if (!$connected) { throw 'Pinyin IPC integration failed.' }
     if ($PeerTsfBuild) {
-        if ($Architecture -ne 'x86') {
-            throw 'The x86/x64 peer probe is only supported by the existing x86 TSF test job.'
-        }
         & "$PSScriptRoot/test-cross-arch.ps1" -TsfBuild $TsfBuild -PeerTsfBuild $PeerTsfBuild
     }
     & $probe

@@ -183,7 +183,46 @@ try {
         $testState.CompilerExitCode = 9
         Assert-Failure { & $entry -Prefix $prefix -Dependencies $dependencies -Output $output -SkipRuntimes } 'ISCC failed (9)'
 
-        # Exercise the native ARM64 payload path independently of the x64 dual-TSF package.
+        # Exercise the ARM64 dual-TSF payload path (ARM64X + x86) independently of x64.
+        function Write-Arm64XPeFixture([string]$Destination) {
+            # Minimal valid PE32+ ARM64 image with a LoadConfig and Version-1 DVRT
+            # carrying IMAGE_DYNAMIC_RELOCATION_ARM64X (Symbol = 6).
+            $peOffset = 0x40
+            $optionalStart = $peOffset + 24
+            $optionalSize = 0xF0
+            $sectionStart = $optionalStart + $optionalSize
+            $rawOffset = 0x200
+            $rawSize = 0x200
+            $bytes = New-Object byte[] ($rawOffset + $rawSize)
+            $bytes[0] = 0x4d; $bytes[1] = 0x5a
+            [BitConverter]::GetBytes([uint32]$peOffset).CopyTo($bytes, 0x3c)
+            $bytes[$peOffset] = 0x50; $bytes[$peOffset + 1] = 0x45
+            [BitConverter]::GetBytes([uint16]0xaa64).CopyTo($bytes, $peOffset + 4)
+            [BitConverter]::GetBytes([uint16]1).CopyTo($bytes, $peOffset + 6)
+            [BitConverter]::GetBytes([uint16]$optionalSize).CopyTo($bytes, $peOffset + 20)
+            [BitConverter]::GetBytes([uint16]0x020b).CopyTo($bytes, $optionalStart)
+            [BitConverter]::GetBytes([uint32]16).CopyTo($bytes, $optionalStart + 108)
+            # LoadConfig RVA = 0x1000, Size = 0x138.
+            [BitConverter]::GetBytes([uint32]0x1000).CopyTo($bytes, $optionalStart + 192)
+            [BitConverter]::GetBytes([uint32]0x138).CopyTo($bytes, $optionalStart + 196)
+            # Single section: VirtualSize=0x200, VirtualAddress=0x1000, SizeOfRawData=0x200, PointerToRawData=0x200.
+            [BitConverter]::GetBytes([uint32]0x200).CopyTo($bytes, $sectionStart + 8)
+            [BitConverter]::GetBytes([uint32]0x1000).CopyTo($bytes, $sectionStart + 12)
+            [BitConverter]::GetBytes([uint32]$rawSize).CopyTo($bytes, $sectionStart + 16)
+            [BitConverter]::GetBytes([uint32]$rawOffset).CopyTo($bytes, $sectionStart + 20)
+            # IMAGE_LOAD_CONFIG_DIRECTORY64 at rawOffset.
+            [BitConverter]::GetBytes([uint32]0x138).CopyTo($bytes, $rawOffset)
+            [BitConverter]::GetBytes([uint32]0x140).CopyTo($bytes, $rawOffset + 0xe0)
+            [BitConverter]::GetBytes([uint16]1).CopyTo($bytes, $rawOffset + 0xe4)
+            # IMAGE_DYNAMIC_RELOCATION_TABLE at rawOffset + 0x140: Version=1, Size=16.
+            $dvrt = $rawOffset + 0x140
+            [BitConverter]::GetBytes([uint32]1).CopyTo($bytes, $dvrt)
+            [BitConverter]::GetBytes([uint32]16).CopyTo($bytes, $dvrt + 4)
+            # IMAGE_DYNAMIC_RELOCATION64: Symbol=6 (ARM64X), BaseRelocSize=4.
+            [BitConverter]::GetBytes([uint64]6).CopyTo($bytes, $dvrt + 8)
+            [BitConverter]::GetBytes([uint32]4).CopyTo($bytes, $dvrt + 16)
+            [IO.File]::WriteAllBytes($Destination, $bytes)
+        }
         $testState.CompilerExitCode = 0
         $arm64Prefix = Join-Path $temporary 'stage-arm64'
         $arm64Dependencies = Join-Path $temporary 'dependencies-arm64'
@@ -200,13 +239,22 @@ try {
             [BitConverter]::GetBytes([uint16]0xaa64).CopyTo($bytes, 68)
             [IO.File]::WriteAllBytes($file, $bytes)
         }
+        # Missing x86 TSF DLL must fail for ARM64 packages.
+        Assert-Failure { & $entry -Architecture arm64 -Prefix $arm64Prefix -Output $arm64Output -PackageVersion '0.1.3.0' -SkipRuntimes -WhatIf } 'Missing staged installer file: tsf/x86/fcitx5-x86.dll'
+        $arm64X86Dll = Join-Path $arm64Prefix 'tsf/x86/fcitx5-x86.dll'
+        New-Item -ItemType Directory -Force (Split-Path $arm64X86Dll) | Out-Null
+        [IO.File]::WriteAllBytes($arm64X86Dll, $x86Bytes)
+        # Pure ARM64 (non-ARM64X) fcitx5-arm64.dll must be rejected.
+        Assert-Failure { & $entry -Architecture arm64 -Prefix $arm64Prefix -Output $arm64Output -PackageVersion '0.1.3.0' -SkipRuntimes } 'not ARM64X'
+        Write-Arm64XPeFixture (Join-Path $arm64Prefix 'tsf/fcitx5-arm64.dll')
         $beforeArm64Calls = $testState.CompilerCalls.Count
         & $entry -Architecture arm64 -Prefix $arm64Prefix -Output $arm64Output -PackageVersion '0.1.3.0' -SkipRuntimes | Out-Null
         $arm64Lite = 'Fcitx5-0.1.3.0-arm64-no-runtime-setup'
         $arm64Manifest = Get-Content -Raw -LiteralPath "$arm64Output/metadata/$arm64Lite.runtime.json" | ConvertFrom-Json
         if ($arm64Manifest.architecture -ne 'arm64' -or
             @($arm64Manifest.files | Where-Object path -eq 'tsf/fcitx5-arm64.dll').Count -ne 1 -or
-            @($arm64Manifest.files | Where-Object path -match 'fcitx5-x86_64|tsf/x86/').Count -ne 0 -or
+            @($arm64Manifest.files | Where-Object path -eq 'tsf/x86/fcitx5-x86.dll').Count -ne 1 -or
+            @($arm64Manifest.files | Where-Object path -match 'fcitx5-x86_64').Count -ne 0 -or
             $arm64Manifest.dependencies.Count -ne 0) {
             throw 'ARM64 no-runtime package contains an incorrect architecture or dependency manifest.'
         }
@@ -230,7 +278,7 @@ try {
             @($arm64Full.dependencies | Where-Object path -eq 'WindowsAppRuntimeInstall-arm64.exe').Count -ne 1) {
             throw 'ARM64 bundled-runtime package has incorrect architecture-specific dependencies.'
         }
-        Write-Output 'PASS: x64 and ARM64 package layouts, native PE validation, architecture-specific runtime dependencies, manifests, checksums, compiler selection and WhatIf.'
+        Write-Output 'PASS: x64 and ARM64 (ARM64X + x86) package layouts, PE validation, architecture-specific runtime dependencies, manifests, checksums, compiler selection and WhatIf.'
     } finally { Pop-Location }
 } finally {
     $resolved = [IO.Path]::GetFullPath($temporary)

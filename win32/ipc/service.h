@@ -272,18 +272,32 @@ inline void launchServiceExecutable(const std::filesystem::path &path,
         launchServiceExecutableHandle(path, background, arguments));
 }
 
+struct ServiceTimeouts {
+    DWORD controlMutexMs = 5000;
+    DWORD coreStartMs = 2000;
+    DWORD stopProcessMs = 3000;
+
+    static constexpr ServiceTimeouts coldStart() noexcept {
+        return {35000, 30000, 3000};
+    }
+};
+
 class ServiceController {
   public:
     using Logger = std::function<void(std::string_view)>;
 
     explicit ServiceController(std::filesystem::path core,
                                std::wstring identity = serviceIdentity(),
-                               Logger logger = {})
+                               Logger logger = {},
+                               ServiceTimeouts timeouts = {})
         : core_(std::move(core)), identity_(std::move(identity)),
-          logger_(std::move(logger)), control_(createControlMutex()) {
-        log("control mutex wait begin timeout_ms=35000");
+          logger_(std::move(logger)), timeouts_(timeouts),
+          control_(createControlMutex()) {
+        log("control mutex wait begin timeout_ms=" +
+            std::to_string(timeouts_.controlMutexMs));
         const auto started = GetTickCount64();
-        const auto result = WaitForSingleObject(control_.get(), 35000);
+        const auto result =
+            WaitForSingleObject(control_.get(), timeouts_.controlMutexMs);
         const auto elapsed = GetTickCount64() - started;
         log("control mutex wait result=" + std::to_string(result) +
             " elapsed_ms=" + std::to_string(elapsed));
@@ -331,7 +345,7 @@ class ServiceController {
         ServiceHandle child(launchServiceExecutableHandle(core_, true));
         log("ensureCore CreateProcess returned; waiting for Core owner");
         const auto waitStart = GetTickCount64();
-        const auto waitDeadline = waitStart + 30000;
+        const auto waitDeadline = waitStart + timeouts_.coreStartMs;
         for (;;) {
             if (running(L"Core")) {
                 log("ensureCore Core owner acquired after_ms=" +
@@ -421,9 +435,10 @@ class ServiceController {
             std::rethrow_exception(failure);
         }
     }
-    bool running(const wchar_t *role) const {
-        ServiceHandle owner(OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE,
-                                       objectName(role, L"-owner").c_str()));
+    static bool isRunning(const std::wstring &identity, const wchar_t *role) {
+        ServiceHandle owner(
+            OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE,
+                       (L"Local\\" + identity + L"-" + role + L"-owner").c_str()));
         if (!owner.get()) {
             if (GetLastError() != ERROR_FILE_NOT_FOUND) {
                 serviceError();
@@ -439,6 +454,9 @@ class ServiceController {
             serviceError();
         }
         return true;
+    }
+    bool running(const wchar_t *role) const {
+        return isRunning(identity_, role);
     }
 
   private:
@@ -479,7 +497,7 @@ class ServiceController {
                 " error=" + std::to_string(error));
             serviceError(error);
         }
-        const auto end = GetTickCount64() + 3000;
+        const auto end = GetTickCount64() + timeouts_.stopProcessMs;
         unsigned signals = 0;
         do {
             // Acquisition publishes ownership just before creating/resetting
@@ -516,12 +534,21 @@ class ServiceController {
             }
         } while (GetTickCount64() < end);
         log("stopProcess timed out role=" + name +
-            " stop_signals=" + std::to_string(signals) +
-            " timeout_ms=3000");
+            " stop_signals=" + std::to_string(signals) + " timeout_ms=" +
+            std::to_string(timeouts_.stopProcessMs));
         serviceError(ERROR_TIMEOUT);
     }
     static std::string roleName(const wchar_t *role) {
-        return role && wcscmp(role, L"Settings") == 0 ? "Settings" : "Core";
+        if (!role) {
+            return "Unknown";
+        }
+        if (wcscmp(role, L"Settings") == 0) {
+            return "Settings";
+        }
+        if (wcscmp(role, L"Renderer") == 0) {
+            return "Renderer";
+        }
+        return "Core";
     }
     void log(std::string message) const noexcept {
         if (logger_) {
@@ -534,6 +561,7 @@ class ServiceController {
     std::filesystem::path core_;
     std::wstring identity_;
     Logger logger_;
+    ServiceTimeouts timeouts_;
     ServiceHandle control_;
     bool locked_ = false;
 };

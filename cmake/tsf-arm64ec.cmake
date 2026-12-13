@@ -1,0 +1,6 @@
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR ARM64EC)
+set(CMAKE_C_COMPILER_TARGET arm64ec-pc-windows-msvc)
+set(CMAKE_CXX_COMPILER_TARGET arm64ec-pc-windows-msvc)
+set(CMAKE_STATIC_LINKER_FLAGS_INIT "/MACHINE:ARM64EC")
+set(TSF_ARCH arm64ec CACHE STRING "TSF target architecture")

@@ -217,7 +217,10 @@ end;
 procedure ResumeInstallation;
 begin
   if Maintenance then begin
-    RunHelper('clear-maintenance', False);
+    if ExistingInstalled then
+      RunHelper('clear-maintenance', False)
+    else
+      RunHelper('mark-pending', False);
     Maintenance := False;
   end;
   if Paused and not MachineOnly and FileExists(InstalledHelper) then begin
@@ -323,7 +326,7 @@ begin
       RequireHelper('register-machine', False);
       Registered := True;
       RequireHelper('clear-maintenance', False);
-      Maintenance := True;
+      Maintenance := False;
 #if Int(BundleRuntimes)
       if not Exec(ExpandConstant('{app}\setup\{#WindowsAppRuntimeFile}'), '--quiet',
           '', SW_HIDE, ewWaitUntilTerminated, Code) then Code := -1;

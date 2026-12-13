@@ -134,16 +134,15 @@ if (!$start -or !$end) { throw 'Missing dual-architecture smoke sequence.' }
 $sequence = [scriptblock]::Create($ast.Extent.Text.Substring(
     $start.Extent.StartOffset, $end.Extent.StartOffset - $start.Extent.StartOffset))
 $InstallRoot = 'C:\Program Files\Fcitx5'
-$Architecture = 'x64'
 $ModernApps = $true
 $actions = [Collections.Generic.List[string]]::new()
 function Invoke-ProcessChecked {
     param([string]$FilePath, [string[]]$ArgumentList)
     $isX86 = $FilePath -ieq (Join-Path $env:WINDIR 'SysWOW64/regsvr32.exe')
-    $isX64 = $FilePath -ieq (Join-Path $env:WINDIR 'System32/regsvr32.exe')
-    if (!$isX86 -and !$isX64) { throw "Unexpected registrar: $FilePath" }
+    $isNative = $FilePath -ieq (Join-Path $env:WINDIR 'System32/regsvr32.exe')
+    if (!$isX86 -and !$isNative) { throw "Unexpected registrar: $FilePath" }
     $key = if ($isX86) { $x86Server } else { $server }
-    $path = if ($isX86) { $x86Dll } else { $x64Dll }
+    $path = if ($isX86) { $x86Dll } else { $expectedNativeDll }
     if ($ArgumentList[-1] -cne "`"$path`"") { throw 'Unexpected registrar DLL argument.' }
     if ($ArgumentList -contains '/u') {
         $registry.Remove($key)
@@ -155,22 +154,27 @@ function Invoke-ProcessChecked {
     }
     return 0
 }
-foreach ($replaceIcon in @($false, $true)) {
-    foreach ($initialIcon in @($dll, $x86Dll)) {
-        $registry[$server].'(default)' = $dll
-        $registry[$x86Server].'(default)' = $x86Dll
-        $registry[$profile].IconFile = $initialIcon
-        $actions.Clear()
-        . $sequence
-        if (($actions -join ';') -cne (@("unregister $x86Server", "register $x86Server",
-                    "unregister $server", "register $server") -join ';')) {
-            throw 'Smoke sequence did not exercise both peer unregister/re-register orders.'
+foreach ($archCase in @(@{ Arch = 'x64'; NativeDll = $dll }, @{ Arch = 'arm64'; NativeDll = $arm64Dll })) {
+    $Architecture = $archCase.Arch
+    $expectedNativeDll = $archCase.NativeDll
+    foreach ($replaceIcon in @($false, $true)) {
+        foreach ($initialIcon in @($expectedNativeDll, $x86Dll)) {
+            $registry[$server].'(default)' = $expectedNativeDll
+            $registry[$x86Server].'(default)' = $x86Dll
+            $registry[$profile].IconFile = $initialIcon
+            $actions.Clear()
+            . $sequence
+            if (($actions -join ';') -cne (@("unregister $x86Server", "register $x86Server",
+                        "unregister $server", "register $server") -join ';')) {
+                throw "Smoke sequence ($Architecture) did not exercise both peer unregister/re-register orders."
+            }
         }
     }
 }
+$registry[$server].'(default)' = $dll
 $registry[$profile].IconFile = 'C:\Other\tsf\x86\fcitx5-x86.dll'
 Assert-Failure { Assert-TsfRegistration -DllPath $dll -ProfileDllPath @($dll, $x86Dll) -ModernApps } 'TSF language profile'
 $registry[$profile].IconFile = $dll
 $registry[$x86Server].'(default)' = $dll
 Assert-Failure { Assert-TsfRegistration -DllPath $x86Dll -Architecture x86 -ProfileDllPath @($dll, $x86Dll) -ModernApps } 'TSF COM registration'
-Write-Output 'PASS: desktop/modern categories, x86/x64/ARM64 COM views, shared profile icons and x64 smoke registrar sequence (mock registry; no installation).'
+Write-Output 'PASS: desktop/modern categories, x86/x64/ARM64 COM views, shared profile icons and x64/ARM64 dual-architecture smoke registrar sequences (mock registry; no installation).'

@@ -1,17 +1,20 @@
 <#
 .SYNOPSIS
-Build and deploy the AMD64 Pinyin Core, TSF DLL and WinUI settings application.
+Build and deploy the AMD64 or ARM64 Pinyin Core, TSF DLLs and WinUI settings application.
 .DESCRIPTION
 Requires installed build dependencies. Builds Release binaries into a staging
 prefix, runs default TSF CTest tests, then copies the runtime tree to Prefix.
+For ARM64, builds ARM64 Core/Renderer/Settings/helpers, an ARM64X TSF DLL
+(fcitx5-arm64.dll) and optional x86 TSF DLL (fcitx5-x86.dll).
 Does not install tools/runtimes, register TSF, stop applications or start services.
 .EXAMPLE
 ./scripts/build-and-deploy.ps1
 .EXAMPLE
-./scripts/build-and-deploy.ps1 -Prefix ./dist/another -WhatIf
+./scripts/build-and-deploy.ps1 -Architecture ARM64 -Prefix ./dist/arm64 -BuildRoot ./build/arm64 -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Low')]
 param(
+    [ValidateSet('AMD64', 'ARM64')][string]$Architecture = 'AMD64',
     [string]$Prefix = '',
     [string]$BuildRoot = '',
     [string]$MSYS2Root = 'C:/msys64',
@@ -22,7 +25,7 @@ param(
     [string]$DataArchive = '',
     [ValidateRange(1, 256)][int]$Jobs = 6,
     [switch]$ModernApps,
-    [ValidateSet('x64', 'x86')][string[]]$TsfArchitectures = @('x64', 'x86'),
+    [ValidateSet('x64', 'x86', 'arm64')][string[]]$TsfArchitectures = @(),
     [switch]$SkipTests
 )
 
@@ -69,6 +72,15 @@ function Require-BuildTool([string]$Path) {
     return $Path.Replace('\', '/')
 }
 
+$isArm64 = $Architecture -eq 'ARM64'
+$primaryTsfArch = if ($isArm64) { 'arm64' } else { 'x64' }
+$settingsArch = if ($isArm64) { 'ARM64' } else { 'x64' }
+$msysEnvironment = if ($isArm64) { 'clangarm64' } else { 'clang64' }
+$primaryTsfDll = if ($isArm64) { 'tsf/fcitx5-arm64.dll' } else { 'tsf/fcitx5-x86_64.dll' }
+if (!$TsfArchitectures.Count) {
+    $TsfArchitectures = @($primaryTsfArch, 'x86')
+}
+
 if (!$Prefix) { $Prefix = Join-Path $root 'dist/pinyin' }
 if (!$BuildRoot) { $BuildRoot = Join-Path $root 'build/all' }
 $Prefix = Resolve-BuildPath $Prefix
@@ -82,14 +94,16 @@ if ($Prefix -ieq $BuildRoot -or
 }
 $staging = Join-Path $BuildRoot 'prefix'
 $tsfBuild = Join-Path $BuildRoot 'tsf'
-if ('x64' -notin $TsfArchitectures) { throw 'The AMD64 runtime requires x64 TSF; x86 is an additional frontend.' }
+if ($primaryTsfArch -notin $TsfArchitectures) {
+    throw "The $Architecture runtime requires $primaryTsfArch TSF; x86 is an additional frontend."
+}
 if ('x86' -notin $TsfArchitectures -and
     ((Test-Path -LiteralPath "$staging/tsf/x86/fcitx5-x86.dll") -or
      (Test-Path -LiteralPath "$Prefix/tsf/x86/fcitx5-x86.dll"))) {
-    throw 'An existing dual-architecture tree requires both x64 and x86 TSF builds. Choose a new prefix/build root for an x64-only development deployment.'
+    throw "An existing dual-architecture tree requires both $primaryTsfArch and x86 TSF builds. Choose a new prefix/build root for a single-architecture development deployment."
 }
 if (!$PSCmdlet.ShouldProcess($Prefix,
-    "Build AMD64 Release Core/TSF/Settings in '$BuildRoot', run CTest, and deploy the runtime tree")) {
+    "Build $Architecture Release Core/TSF/Settings in '$BuildRoot', run CTest, and deploy the runtime tree")) {
     return
 }
 
@@ -97,8 +111,8 @@ Assert-DeploymentWritable $Prefix
 Assert-DeploymentWritable $staging
 $MSYS2Root = Resolve-BuildPath $MSYS2Root
 $LLVMRoot = Resolve-BuildPath $LLVMRoot
-if (!$DependencyPrefix -and (Test-Path -LiteralPath "$root/build/deps/clang64" -PathType Container)) {
-    $DependencyPrefix = "$root/build/deps/clang64"
+if (!$DependencyPrefix -and (Test-Path -LiteralPath "$root/build/deps/$msysEnvironment" -PathType Container)) {
+    $DependencyPrefix = "$root/build/deps/$msysEnvironment"
 }
 if ($DependencyPrefix) { $DependencyPrefix = Resolve-BuildPath $DependencyPrefix }
 if ($BoostSource) { $BoostSource = Resolve-BuildPath $BoostSource }
@@ -107,8 +121,8 @@ if ($DataArchive) { $DataArchive = Resolve-BuildPath $DataArchive }
 $cmake = (Get-Command cmake.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $git = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $null = Get-Command magick.exe -CommandType Application -ErrorAction Stop
-$ninja = Require-BuildTool "$MSYS2Root/clang64/bin/ninja.exe"
-$null = Require-BuildTool "$MSYS2Root/clang64/bin/clang++.exe"
+$ninja = Require-BuildTool "$MSYS2Root/$msysEnvironment/bin/ninja.exe"
+$null = Require-BuildTool "$MSYS2Root/$msysEnvironment/bin/clang++.exe"
 $clang = Require-BuildTool "$LLVMRoot/bin/clang.exe"
 $clangxx = Require-BuildTool "$LLVMRoot/bin/clang++.exe"
 $resourceCompiler = Require-BuildTool "$LLVMRoot/bin/llvm-rc.exe"
@@ -118,10 +132,22 @@ if ($LASTEXITCODE -ne 0 -or ($cmakeVersion -join "`n") -notmatch 'cmake version 
     [version]$matches[1] -lt [version]'3.27.0') {
     throw 'CMake 3.27 or later is required.'
 }
-$visualStudio = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild `
-    Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath
+$requiredVs = @('Microsoft.Component.MSBuild')
+if ($isArm64) {
+    $requiredVs += @(
+        'Microsoft.VisualStudio.Component.VC.Tools.ARM64',
+        'Microsoft.VisualStudio.Component.VC.Tools.ARM64EC',
+        'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
+    )
+    if ('x86' -in $TsfArchitectures) {
+        $requiredVs += @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.VisualStudio.Component.VC.ATLMFC')
+    }
+} else {
+    $requiredVs += @('Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.VisualStudio.Component.VC.ATLMFC')
+}
+$visualStudio = & $vswhere -latest -products '*' -requires @requiredVs -property installationPath
 if ($LASTEXITCODE -ne 0 -or !$visualStudio) {
-    throw 'Visual Studio with MSBuild, x64 C++ tools, Windows SDK and ATL is required.'
+    throw "Visual Studio with MSBuild, required C++ tools ($($requiredVs -join ', ')) and Windows SDK is required."
 }
 $developerCommand = Require-BuildTool "$visualStudio/Common7/Tools/VsDevCmd.bat"
 if (!('FcitxBuildEnvironment' -as [type])) {
@@ -146,10 +172,11 @@ try {
     } catch {
         throw 'Another build-and-deploy invocation is running, or the build lock is not writable.'
     }
-    Write-Host '[1/5] Initialize pinned submodules and build Pinyin Core into staging.'
+    Write-Host "[1/5] Initialize pinned submodules and build $Architecture Pinyin Core into staging."
     Invoke-BuildCommand $git @('submodule', 'update', '--init', '--recursive')
-    $env:MSYSTEM_PREFIX = "$MSYS2Root/clang64"
+    $env:MSYSTEM_PREFIX = "$MSYS2Root/$msysEnvironment"
     $coreParameters = @{
+        Architecture = $Architecture
         MSYS2Root = $MSYS2Root; DependencyPrefix = $DependencyPrefix
         Prefix = $staging; BuildRoot = $BuildRoot
         DataMode = $DataMode; DataArchive = $DataArchive; Jobs = $Jobs
@@ -157,39 +184,51 @@ try {
     }
     & "$PSScriptRoot/build-pinyin.ps1" @coreParameters
 
-    Write-Host '[2/5] Initialize Visual Studio x64 environment and build TSF.'
-    $developerEnvironment = & cmd.exe /d /c "`"$developerCommand`" -arch=amd64 -host_arch=amd64 >nul && set"
-    if ($LASTEXITCODE -ne 0) { throw 'Visual Studio environment initialization failed.' }
-    foreach ($line in $developerEnvironment) {
-        if ($line -match '^([^=]+)=(.*)$') {
-            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+    $boostHeaders = if ($DependencyPrefix) { "$DependencyPrefix/include" } else { "$MSYS2Root/$msysEnvironment/include" }
+    Write-Host "[2/5] Build primary $primaryTsfArch TSF."
+    if ($isArm64) {
+        & "$PSScriptRoot/build-tsf.ps1" -Architecture arm64 -BuildRoot $tsfBuild -LLVMRoot $LLVMRoot `
+            -BoostSource $BoostSource -BoostHeaders $boostHeaders -Jobs $Jobs -ModernApps:$ModernApps -SkipTests
+    } else {
+        $developerEnvironment = & cmd.exe /d /c "`"$developerCommand`" -arch=amd64 -host_arch=amd64 >nul && set"
+        if ($LASTEXITCODE -ne 0) { throw 'Visual Studio environment initialization failed.' }
+        foreach ($line in $developerEnvironment) {
+            if ($line -match '^([^=]+)=(.*)$') {
+                [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+            }
         }
+        $localeOptions = @("-DNATIVE_BOOST_HEADERS=$boostHeaders")
+        if ($BoostSource) { $localeOptions += "-DFETCHCONTENT_SOURCE_DIR_NATIVE_BOOST=$BoostSource" }
+        Invoke-BuildCommand $cmake (@('-S', "$root/win32", '-B', $tsfBuild, '-G', 'Ninja',
+            '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_C_COMPILER=$clang", "-DCMAKE_CXX_COMPILER=$clangxx",
+            "-DCMAKE_RC_COMPILER=$resourceCompiler", "-DCMAKE_MAKE_PROGRAM=$ninja",
+            '-DENABLE_PINYIN_INTEGRATION_TESTS=OFF', "-DENABLE_MODERN_TSF_CATEGORIES=$($ModernApps.IsPresent.ToString().ToUpperInvariant())") + $localeOptions)
+        Invoke-BuildCommand $cmake @('--build', $tsfBuild, '-j', "$Jobs")
     }
-    $localeOptions = @()
-    if ($BoostSource) { $localeOptions += "-DFETCHCONTENT_SOURCE_DIR_NATIVE_BOOST=$BoostSource" }
-    if ($DependencyPrefix) { $localeOptions += "-DNATIVE_BOOST_HEADERS=$DependencyPrefix/include" }
-    else { $localeOptions += "-DNATIVE_BOOST_HEADERS=$MSYS2Root/clang64/include" }
-    Invoke-BuildCommand $cmake (@('-S', "$root/win32", '-B', $tsfBuild, '-G', 'Ninja',
-        '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_C_COMPILER=$clang", "-DCMAKE_CXX_COMPILER=$clangxx",
-        "-DCMAKE_RC_COMPILER=$resourceCompiler", "-DCMAKE_MAKE_PROGRAM=$ninja",
-        '-DENABLE_PINYIN_INTEGRATION_TESTS=OFF', "-DENABLE_MODERN_TSF_CATEGORIES=$($ModernApps.IsPresent.ToString().ToUpperInvariant())") + $localeOptions)
-    Invoke-BuildCommand $cmake @('--build', $tsfBuild, '-j', "$Jobs")
 
-    Write-Host '[3/5] Build WinUI Settings and stage TSF/Settings.'
-    $settingsBoostSource = if ($BoostSource) { $BoostSource } else { "$tsfBuild/_deps/native_boost-src" }
-    & "$PSScriptRoot/build-settings.ps1" -Configuration Release -Prefix $staging -BuildRoot "$BuildRoot/settings" -BoostSource $settingsBoostSource -BoostHeaders $(if ($DependencyPrefix) { "$DependencyPrefix/include" } else { "$MSYS2Root/clang64/include" })
+    Write-Host "[3/5] Build $settingsArch WinUI Settings and stage TSF/Settings."
+    $settingsBoostSource = if ($BoostSource) {
+        $BoostSource
+    } elseif (Test-Path -LiteralPath "$tsfBuild/_deps/native_boost-src" -PathType Container) {
+        "$tsfBuild/_deps/native_boost-src"
+    } elseif (Test-Path -LiteralPath "$tsfBuild-ec/_deps/native_boost-src" -PathType Container) {
+        "$tsfBuild-ec/_deps/native_boost-src"
+    } else {
+        ''
+    }
+    & "$PSScriptRoot/build-settings.ps1" -Configuration Release -Architecture $settingsArch -Prefix $staging -BuildRoot "$BuildRoot/settings" -BoostSource $settingsBoostSource -BoostHeaders $boostHeaders
     $tsfX86Build = ''
     if ('x86' -in $TsfArchitectures) {
         $tsfX86Build = Join-Path $BuildRoot 'tsf-x86'
         & "$PSScriptRoot/build-tsf.ps1" -Architecture x86 -BuildRoot $tsfX86Build -LLVMRoot $LLVMRoot `
-            -BoostSource $settingsBoostSource -BoostHeaders $(if ($DependencyPrefix) { "$DependencyPrefix/include" } else { "$MSYS2Root/clang64/include" }) `
+            -BoostSource $settingsBoostSource -BoostHeaders $boostHeaders `
             -Jobs $Jobs -ModernApps:$ModernApps -SkipTests:$SkipTests
     }
-    & "$PSScriptRoot/deploy-tsf.ps1" -Prefix $staging -TsfBuild $tsfBuild -TsfX86Build $tsfX86Build
+    & "$PSScriptRoot/deploy-tsf.ps1" -Architecture $primaryTsfArch -Prefix $staging -TsfBuild $tsfBuild -TsfX86Build $tsfX86Build
 
     Write-Host '[4/5] Validate staged outputs and run default CTest tests.'
     foreach ($file in @('bin/Fcitx5.exe', 'lib/fcitx5/libpinyin.dll', 'share/libime/sc.dict',
-            'lib/libime/zh_CN.lm', 'tsf/fcitx5-x86_64.dll',
+            'lib/libime/zh_CN.lm', $primaryTsfDll,
             'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
         if (!(Test-Path -LiteralPath "$staging/$file" -PathType Leaf)) {
             throw "Missing staged output: $file"
@@ -215,7 +254,7 @@ try {
     foreach ($directory in @('bin', 'lib', 'share', 'settings', 'licenses')) {
         Copy-Item -LiteralPath "$staging/$directory" -Destination $Prefix -Recurse -Force
     }
-    & "$PSScriptRoot/deploy-tsf.ps1" -Prefix $Prefix -TsfBuild $tsfBuild -TsfX86Build $tsfX86Build
+    & "$PSScriptRoot/deploy-tsf.ps1" -Architecture $primaryTsfArch -Prefix $Prefix -TsfBuild $tsfBuild -TsfX86Build $tsfX86Build
     Write-Output "Deployment ready: $Prefix"
     Write-Output "TSF tests/probes: $tsfBuild/tests"
     Write-Output 'Services were not started. TSF registration and system runtimes were not changed.'

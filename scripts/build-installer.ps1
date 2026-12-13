@@ -29,7 +29,7 @@ $architecture = $Architecture.ToLowerInvariant()
 $isArm64 = $architecture -eq 'arm64'
 $requiredFiles = @('bin/Fcitx5.exe')
 if ($isArm64) {
-    $requiredFiles += 'tsf/fcitx5-arm64.dll'
+    $requiredFiles += @('tsf/fcitx5-arm64.dll', 'tsf/x86/fcitx5-x86.dll')
 } else {
     $requiredFiles += @('tsf/fcitx5-x86_64.dll', 'tsf/x86/fcitx5-x86.dll')
 }
@@ -61,18 +61,23 @@ if (!$SkipRuntimes) {
 if (!$PSCmdlet.ShouldProcess($Output, "Build Fcitx5 $architecture Inno Setup installer")) { return }
 . "$root/win32/scripts/pe-machine.ps1"
 if ($isArm64) {
-    foreach ($relative in @('bin/Fcitx5.exe', 'tsf/fcitx5-arm64.dll', 'render/Fcitx5Renderer.exe',
+    Assert-PeMachine "$Prefix/tsf/fcitx5-arm64.dll" arm64x
+    Assert-PeMachine "$Prefix/tsf/x86/fcitx5-x86.dll" x86
+    foreach ($relative in @('bin/Fcitx5.exe', 'render/Fcitx5Renderer.exe',
             'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
         Assert-PeMachine (Join-Path $Prefix $relative) arm64
     }
+    $x86Full = [IO.Path]::GetFullPath((Join-Path $Prefix 'tsf/x86/fcitx5-x86.dll'))
     foreach ($image in Get-ChildItem -LiteralPath $Prefix -Recurse -File |
             Where-Object { $_.Extension -in @('.exe', '.dll') }) {
-        Assert-PeMachine $image.FullName arm64
-    }
-    foreach ($unsupported in @('tsf/fcitx5-x86_64.dll', 'tsf/x86/fcitx5-x86.dll')) {
-        if (Test-Path -LiteralPath (Join-Path $Prefix $unsupported)) {
-            throw "ARM64 installer must not contain an unsupported architecture payload: $unsupported"
+        if ($image.FullName -ieq $x86Full) {
+            Assert-PeMachine $image.FullName x86
+        } else {
+            Assert-PeMachine $image.FullName arm64
         }
+    }
+    if (Test-Path -LiteralPath (Join-Path $Prefix 'tsf/fcitx5-x86_64.dll')) {
+        throw 'ARM64 installer must not contain an unsupported architecture payload: tsf/fcitx5-x86_64.dll'
     }
 } else {
     Assert-PeMachine "$Prefix/bin/Fcitx5.exe" x64

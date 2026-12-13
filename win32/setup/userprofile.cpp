@@ -247,6 +247,9 @@ DWORD configureUser(const std::filesystem::path &root) {
         const auto *previous = defaultProfile(before);
         if (previous) {
             backup.previous = *previous;
+            // register-machine registers Fcitx5 with fEnabledByDefault=TRUE,
+            // so EnumEnabledLayoutOrTip already reports it enabled on a fresh
+            // install. Only treat it as pre-existing if it was already default.
             if (isFcitx(*previous)) {
                 backup.enabled = 1;
             }
@@ -270,27 +273,14 @@ DWORD configureUser(const std::filesystem::path &root) {
     {
         ipc::ServiceController controller(
             root / L"bin" / L"Fcitx5.exe", identity,
-            [](std::string_view message) { logMessage(message); });
+            [](std::string_view message) { logMessage(message); },
+            ipc::ServiceTimeouts::coldStart());
         controller.restart();
     }
     logMessage("configureUser Core restart complete; waiting for GetSettings");
-    const auto coreRunning = [&identity]() -> bool {
-        ipc::ServiceHandle owner(
-            OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE,
-                       (L"Local\\" + identity + L"-Core-owner").c_str()));
-        if (!owner.get()) {
-            return false;
-        }
-        const auto wait = WaitForSingleObject(owner.get(), 0);
-        if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {
-            ReleaseMutex(owner.get());
-            return false;
-        }
-        return wait == WAIT_TIMEOUT;
-    };
     bool ready = false;
     const auto readyStart = GetTickCount64();
-    const auto readyDeadline = readyStart + 180000;
+    const auto readyDeadline = readyStart + 60000;
     for (;;) {
         PipeClient pipe;
         if (pipe.connect()) {
@@ -302,7 +292,7 @@ DWORD configureUser(const std::filesystem::path &root) {
                 break;
             }
         }
-        if (!coreRunning()) {
+        if (!ipc::ServiceController::isRunning(identity, L"Core")) {
             logStep("configureUser Core exited before GetSettings ready",
                     ERROR_SERVICE_NOT_ACTIVE);
             return ERROR_SERVICE_NOT_ACTIVE;
@@ -395,7 +385,8 @@ DWORD removeUser(const std::filesystem::path &root, bool rollback) {
     logMessage("removeUser ServiceController construction begin");
     ipc::ServiceController controller(
         root / L"bin" / L"Fcitx5.exe", ipc::serviceIdentity(),
-        [](std::string_view message) { logMessage(message); });
+        [](std::string_view message) { logMessage(message); },
+        ipc::ServiceTimeouts::coldStart());
     logMessage("removeUser ServiceController stop begin");
     controller.stop();
     logMessage("removeUser ServiceController stop complete");

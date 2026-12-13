@@ -8,7 +8,17 @@ function Resolve-TsfDll {
         if (!$Prefix) {
             $Prefix = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'dist/pinyin'
         }
-        $DllPath = Join-Path $Prefix 'tsf/fcitx5-x86_64.dll'
+        $arm64Dll = Join-Path $Prefix 'tsf/fcitx5-arm64.dll'
+        $x64Dll = Join-Path $Prefix 'tsf/fcitx5-x86_64.dll'
+        $DllPath = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -and (Test-Path -LiteralPath $arm64Dll -PathType Leaf)) {
+            $arm64Dll
+        } elseif (Test-Path -LiteralPath $x64Dll -PathType Leaf) {
+            $x64Dll
+        } elseif (Test-Path -LiteralPath $arm64Dll -PathType Leaf) {
+            $arm64Dll
+        } else {
+            $x64Dll
+        }
     }
     $item = Get-Item -LiteralPath $DllPath -ErrorAction Stop
     if ($item.PSIsContainer -or $item.Extension -ine '.dll') {
@@ -18,7 +28,7 @@ function Resolve-TsfDll {
 }
 
 function Get-TsfRegsvr32 {
-    param([ValidateSet('x64', 'x86')][string]$Architecture = 'x64')
+    param([ValidateSet('x64', 'x86', 'arm64')][string]$Architecture = 'x64')
     $systemDirectory = if ($Architecture -eq 'x86' -and [Environment]::Is64BitOperatingSystem) {
         'SysWOW64'
     } elseif ([Environment]::Is64BitOperatingSystem -and
@@ -34,6 +44,7 @@ function Invoke-TsfRegistration {
     $architecture = switch ($machine) {
         0x14c { 'x86' }
         0x8664 { 'x64' }
+        0xaa64 { 'arm64' }
         default { throw ('Unsupported TSF PE machine: 0x{0:x4}' -f $machine) }
     }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

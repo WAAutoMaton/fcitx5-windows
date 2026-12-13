@@ -2,7 +2,8 @@
 
 namespace fcitx::setup {
 
-#if defined(_M_ARM64) || defined(__aarch64__)
+#if defined(_M_ARM64) || defined(__aarch64__) || defined(_M_ARM64EC) ||        \
+    defined(__arm64ec__)
 inline constexpr char kNativeArchitecture[] = "arm64";
 inline constexpr char kNativeTsfDll[] = "tsf/fcitx5-arm64.dll";
 inline constexpr wchar_t kNativeTsfDllWide[] = L"tsf/fcitx5-arm64.dll";

@@ -2,6 +2,8 @@
 #include <cassert>
 #include <future>
 #include <iostream>
+#include <string>
+#include <vector>
 
 namespace ipc = fcitx::win32::ipc;
 namespace fs = std::filesystem;
@@ -162,7 +164,14 @@ int main() {
         assert(SetEnvironmentVariableW(L"FCITX5_TEST_SERVICE_IGNORE_STOP", nullptr));
         waitStarts(counts, 4, 2);
         {
-            ipc::ServiceController control(core, identity);
+            std::vector<std::string> messages;
+            ipc::ServiceController control(
+                core, identity,
+                [&](std::string_view line) {
+                    messages.emplace_back(line);
+                },
+                ipc::ServiceTimeouts{5000, 2000, 500});
+            assert(ipc::ServiceController::isRunning(identity, L"Core"));
             bool timedOut = false;
             try {
                 control.restart();
@@ -171,6 +180,14 @@ int main() {
             }
             assert(timedOut);
             assert(ipc::readServiceState(identity).disabled == 0);
+            bool sawRendererLog = false;
+            for (const auto &line : messages) {
+                if (line.find("role=Renderer") != std::string::npos) {
+                    sawRendererLog = true;
+                    break;
+                }
+            }
+            assert(sawRendererLog);
             HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE,
                                          counts->corePid);
             assert(process);
@@ -178,6 +195,7 @@ int main() {
             assert(WaitForSingleObject(process, 5000) == WAIT_OBJECT_0);
             CloseHandle(process);
             control.stop();
+            assert(!ipc::ServiceController::isRunning(identity, L"Core"));
         }
     } catch (...) {
         ipc::ServiceController control(core, identity);

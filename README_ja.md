@@ -2,9 +2,9 @@
 
 [English](README.md) | [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [한국어](README_ko.md)
 
-AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立したプロセスとして動作し、x64 / x86 の TSF DLL がアプリケーションと連携し、WinUI 3 設定アプリで入力メソッドやエンジン設定を管理します。
+AMD64 および ARM64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立したプロセスとして動作し、x64 パッケージは x64 / x86 の TSF DLL を、Windows on Arm パッケージは **ARM64X** TSF DLL（ネイティブ ARM64 および Prism エミュレーションの x64 アプリの両方に対応）と 32 ビットアプリ向け x86 TSF DLL を同梱します。WinUI 3 設定アプリで入力メソッドやエンジン設定を管理します。
 
-`base` 版ではピンイン、双拼および `fcitx5-chinese-addons` のテーブル入力メソッドを提供します。`full` 版ではこれらに加えて Hangul（韓国語）、Mozc（日本語）、Rime、SKK（日本語）、温州語、注音および `fcitx5-table-extra` を収録しています。統合 x64 インストーラーは CI および Nightly リリースワークフローで公開されています。
+`base` 版ではピンイン、双拼および `fcitx5-chinese-addons` のテーブル入力メソッドを提供します。`full` 版ではこれらに加えて Hangul（韓国語）、Mozc（日本語）、Rime、SKK（日本語）、温州語、注音および `fcitx5-table-extra` を収録しています。CI および Nightly リリースでは x64・ARM64 双方の `base` / `full` インストーラーを公開しています。
 
 ## 主な機能
 
@@ -34,7 +34,7 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
 
 ## インストール
 
-[Nightly リリース](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)では Windows 10 バージョン 1809（build 17763）以降向けの 4 種類の x64 インストーラーと SHA256 チェックサムを公開しています。いずれのエディションにも Core、x64 / x86 TSF DLL、および Settings が含まれます。
+[Nightly リリース](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)では 4 種類の x64 インストーラーと 4 種類の ARM64 インストーラーおよび SHA256 チェックサムを公開しています。x64 インストーラーは Windows 10 x64 バージョン 1809（build 17763）以降向けで、x64 Core、x64 / x86 TSF DLL、Settings が含まれます。
 
 - `base`: `fcitx5-chinese-addons` および 3 種類の組み込みライト/ダーク対応 WebView スキン（`macos-default`、`win11-fluent`、`black-gold`）を同梱。
 - `full`: `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese`、`fcitx5-zhuyin` に加え、`fcitx5-theme-collection` のライト/ダーク対応 WebView スキン 10 種類を同梱。
@@ -44,7 +44,12 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
 - `Fcitx5-<run>-<base|full>-x64-setup.exe`: Visual C++ および Windows App Runtime インストーラーを同梱。
 - `Fcitx5-<run>-<base|full>-x64-no-runtime-setup.exe`: 事前に現在のユーザー向けに Visual C++ ランタイムと x64 Windows App SDK 1.8 Framework / DDLM >= `8000.994.2142.0` のインストールが必要。
 
-インストーラーは Program Files にランタイム一式を配置し、同一の x64 Core を共有する x64 / x86 TSF DLL を登録して、インストール実行ユーザーの入力メソッド設定と Core の起動を行います。ログイン時起動は既定でオフになっており、手動でのサービス停止状態を尊重します。詳細は[インストーラー設計](docs/windows-installer-design.md)を参照してください。
+ARM64 版（Windows 11 ARM64 build 22000 以降向け）も同様にランタイム同梱の有無による 2 種類を提供しています。
+
+- `Fcitx5-<run>-<base|full>-arm64-setup.exe`: ARM64 Visual C++ および Windows App Runtime インストーラーを同梱。
+- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`: 事前に現在のユーザー向けに ARM64 Visual C++ ランタイムと ARM64 Windows App SDK 1.8 Framework / DDLM >= `8000.994.2142.0` のインストールが必要。
+
+ARM64 パッケージは Windows on Arm の x86 エミュレーション上で動作する x86 Inno Setup ブートストラッパーを使用します。配置される Core・Renderer・Settings・ヘルパー・プラグインはネイティブ ARM64 で、`tsf/fcitx5-arm64.dll` は **ARM64X** ハイブリッド PE（ネイティブ ARM64 と Prism エミュレーション x64 の双方に対応）、`tsf/x86/fcitx5-x86.dll` は 32 ビットアプリ向けとして同一の ARM64 Core を共有します。Microsoft 製前提ランタイムは SHA256 固定・署名検証済みです。x64 パッケージは従来通り x64 Core と x64 / x86 TSF DLL を登録します。インストーラーは Program Files にランタイム一式を配置し、インストール実行ユーザーの入力メソッド設定と Core の起動を行います。ログイン時起動は既定でオフになっており、手動でのサービス停止状態を尊重します。詳細は[インストーラー設計](docs/windows-installer-design.md)を参照してください。
 
 アップグレード時は現行バージョンを利用可能なまま新バージョンをステージングして終了コード `3010` を返し、Windows 再起動後に適用を完了します。状態確認・キャンセル・復旧手順は[遅延再起動アップグレード](docs/windows-reboot-upgrade-design.md)を参照してください。
 
@@ -52,7 +57,7 @@ AMD64 向けに開発中の Fcitx5 Windows 移植版です。Core は独立し�
 
 ## ビルドとデプロイ
 
-前提条件: CMake 3.27+、Git、MSYS2 `clang64` パッケージ、スタンドアロン LLVM（MSVC 14.52+ 使用時は LLVM 22+）、ImageMagick、および C++ ツール・Windows SDK・ATL・MSBuild・NuGet を備えた Visual Studio。Settings の実行には Visual C++ ランタイムと x64 Windows App SDK 1.8 Framework / DDLM >= `8000.994.2142.0` が必要です。詳細な依存一覧は[前提条件](docs/build.md#prerequisites)を参照してください。
+前提条件: CMake 3.27+、Git、MSYS2 `clang64`（x64）または `clangarm64`（ARM64）パッケージ、スタンドアロン LLVM（MSVC 14.52+ 使用時は LLVM 22+）、ImageMagick、および C++ ツール・Windows SDK・ATL・MSBuild・NuGet を備えた Visual Studio（ARM64X ビルドには ARM64 / ARM64EC ツールおよび ARM64 ATL を含む）。Settings の実行には対応アーキテクチャの Visual C++ ランタイムと Windows App SDK 1.8 Framework / DDLM >= `8000.994.2142.0` が必要です。詳細な依存一覧は[前提条件](docs/build.md#prerequisites)を参照してください。
 
 リポジトリルートで Windows PowerShell から `base` 版をビルド・デプロイします:
 

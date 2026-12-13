@@ -2,7 +2,7 @@
 
 [English](README.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
-面向 AMD64 和 ARM64 的 Fcitx5 Windows 移植版本（持续开发中）。Core 在独立进程中运行；x64 应用使用 x64/x86 TSF DLL，Windows on Arm 使用原生 ARM64 TSF DLL，WinUI 3 设置程序管理输入法列表和引擎配置。
+面向 AMD64 和 ARM64 的 Fcitx5 Windows 移植版本（持续开发中）。Core 在独立进程中运行；x64 包使用 x64/x86 TSF DLL，Windows on Arm 包使用 **ARM64X** TSF DLL（同时覆盖原生 ARM64 与 Prism 模拟 x64 应用）以及 x86 TSF DLL（覆盖 32 位应用），WinUI 3 设置程序管理输入法列表和引擎配置。
 
 `base` 版提供拼音、双拼和 `fcitx5-chinese-addons` 码表输入法；`full` 版额外提供 Hangul（韩语）、Mozc（日语）、Rime、SKK（日语）、温州话、注音和 `fcitx5-table-extra`。CI/Nightly 同时发布 x64 和 ARM64 的 `base`/`full` 安装包。
 
@@ -49,7 +49,7 @@ ARM64 `base`/`full` 安装包也各自提供两种运行库组合：
 - `Fcitx5-<run>-<base|full>-arm64-setup.exe`：附带 ARM64 Visual C++ 和 Windows App Runtime 安装程序。
 - `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`：需预先为当前用户安装 ARM64 Visual C++ 运行库和 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`。
 
-ARM64 包面向 Windows 11 ARM64 build 22000 及以上版本，使用可在 Windows on Arm x86 模拟环境运行的 x86 Inno Setup 引导程序。安装的 Core、TSF、Settings、helper 和运行时本体均为原生 ARM64；微软运行库安装器是签名的引导程序，其中 ARM64 VC++ Redistributable 使用 x86 引导程序安装 ARM64 运行库。只支持 ARM64 Core + ARM64 TSF。x64 包仍使用 x64 Core 和 x64/x86 TSF。安装器将运行树部署到 Program Files，配置安装发起用户的输入法并启动 Core。可选登录启动默认不勾选，且遵守手动关闭服务状态。详见[安装说明](docs/windows-installer-design.md)。
+ARM64 包面向 Windows 11 ARM64 build 22000 及以上版本，使用可在 Windows on Arm x86 模拟环境运行的 x86 Inno Setup 引导程序。安装的 Core、Renderer、Settings、helper 和插件均为原生 ARM64；`tsf/fcitx5-arm64.dll` 为 **ARM64X** 混合二进制（同时覆盖原生 ARM64 与 Prism 模拟 x64 进程），并附带 `tsf/x86/fcitx5-x86.dll` 覆盖 32 位应用，全部共享 ARM64 Core。微软运行库安装器均已锁定 SHA256 与签名（其中 ARM64 VC++ Redistributable 使用 x86 引导程序，Windows App Runtime ARM64 使用原生 ARM64 安装器）。x64 包仍使用 x64 Core 和 x64/x86 TSF。安装器将运行树部署到 Program Files，配置安装发起用户的输入法并启动 Core。可选登录启动默认不勾选，且遵守手动关闭服务状态。详见[安装说明](docs/windows-installer-design.md)。
 
 升级时完整暂存新版并在等待重启期间保持当前版本可用，暂存成功返回 `3010`，重启 Windows 后完成提交。状态查询、取消与恢复见[重启升级说明](docs/windows-reboot-upgrade-design.md)。
 

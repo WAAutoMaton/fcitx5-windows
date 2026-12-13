@@ -650,7 +650,8 @@ DWORD Engine::complete(bool /*recover*/) {
             }
             completionHandledFailure = true;
         }
-        // Return only after the caught exception has left scope.
+        // Return only after the caught exception has left scope (avoids
+        // Clang ARM64 Windows EH catch-funclet return codegen bugs).
         if (completionHandledFailure)
             return completionResult;
         return cleanup();
@@ -669,6 +670,7 @@ DWORD Engine::complete(bool /*recover*/) {
 
 DWORD Engine::rollback(DWORD error) {
     machine_.gate("maintenance");
+    DWORD rollbackResult = error;
     try {
         state("rolling-back", error);
         const auto entries =
@@ -710,13 +712,15 @@ DWORD Engine::rollback(DWORD error) {
         state("rolled-back", error);
         result("rolled-back", error);
         cleanup();
-        return error;
     } catch (const std::system_error &failure) {
+        const auto code = DWORD(failure.code().value());
         machine_.gate("pending");
-        state("recovery-required", DWORD(failure.code().value()));
-        result("recovery-required", DWORD(failure.code().value()));
-        return DWORD(failure.code().value());
+        state("recovery-required", code);
+        result("recovery-required", code);
+        rollbackResult = code;
     }
+    // Return outside the catch scope for Clang ARM64 Windows EH safety.
+    return rollbackResult;
 }
 
 DWORD Engine::cleanup() {

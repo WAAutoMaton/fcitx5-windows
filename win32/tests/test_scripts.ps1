@@ -114,6 +114,11 @@ try {
     Assert-PeMachine $x86Dll x86
     Assert-Fails { Assert-PeMachine $x86Dll x64 }
     Write-PeFixture $x86Dll 0xaa64
+    Assert-PeMachine $x86Dll arm64
+    & "$helpers/install.ps1" -DllPath $x86Dll | Out-Null
+    Assert-True (($testState.Starts | Select-Object -Last 1).FilePath -match '\\(System32|Sysnative)\\regsvr32.exe$') `
+        'Wrong ARM64 registration binary.'
+    Write-PeFixture $x86Dll 0x5064
     Assert-Fails { & "$helpers/install.ps1" -DllPath $x86Dll }
     $testState.Starts = @()
     foreach ($name in @('install', 'uninstall', 'release-tsf')) {

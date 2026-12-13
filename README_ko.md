@@ -2,9 +2,9 @@
 
 [English](README.md) | [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md)
 
-AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별도의 프로세스로 실행되고, x64 및 x86 TSF DLL이 애플리케이션과 통합되며, WinUI 3 설정 앱이 입력기와 엔진 옵션을 관리합니다.
+AMD64 및 ARM64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별도의 프로세스로 실행되며, x64 패키지는 x64/x86 TSF DLL을, Windows on Arm 패키지는 **ARM64X** TSF DLL(네이티브 ARM64 및 Prism 에뮬레이션 x64 앱 모두 지원)과 32비트 앱용 x86 TSF DLL을 제공합니다. WinUI 3 설정 앱이 입력기와 엔진 옵션을 관리합니다.
 
-`base` 에디션은 병음(Pinyin), 쌍병음(Shuangpin) 및 `fcitx5-chinese-addons` 테이블 입력기를 제공합니다. `full` 에디션에는 Hangul(한국어), Mozc(일본어), Rime, SKK(일본어), 원저우어(Wenzhounese), 주음(Zhuyin) 및 `fcitx5-table-extra`가 추가됩니다. 통합 x64 설치 프로그램은 CI 및 Nightly 릴리스 워크플로에서 배포됩니다.
+`base` 에디션은 병음(Pinyin), 쌍병음(Shuangpin) 및 `fcitx5-chinese-addons` 테이블 입력기를 제공합니다. `full` 에디션에는 Hangul(한국어), Mozc(일본어), Rime, SKK(일본어), 원저우어(Wenzhounese), 주음(Zhuyin) 및 `fcitx5-table-extra`가 추가됩니다. CI 및 Nightly 릴리스에서는 x64와 ARM64 모두의 `base`/`full` 설치 프로그램을 배포합니다.
 
 ## 주요 기능
 
@@ -34,7 +34,7 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
 
 ## 설치
 
-[Nightly 릴리스](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)에서는 Windows 10 버전 1809(build 17763) 이상용 4종의 x64 설치 프로그램과 SHA256 체크섬을 제공합니다. 모든 에디션에 Core, x64/x86 TSF DLL 및 설정 프로그램이 포함됩니다.
+[Nightly 릴리스](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)에서는 x64 설치 프로그램 4종과 ARM64 설치 프로그램 4종 및 SHA256 체크섬을 제공합니다. x64 설치 프로그램은 Windows 10 x64 버전 1809(build 17763) 이상용으로 x64 Core, x64/x86 TSF DLL 및 설정 프로그램을 포함합니다.
 
 - `base`: `fcitx5-chinese-addons` 및 내장 라이트/다크 지원 WebView 스킨 3종(`macos-default`, `win11-fluent`, `black-gold`) 포함.
 - `full`: `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`, `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese`, `fcitx5-zhuyin`과 함께 `fcitx5-theme-collection`의 라이트/다크 지원 WebView 스킨 10종 추가 포함.
@@ -44,7 +44,12 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
 - `Fcitx5-<run>-<base|full>-x64-setup.exe`: Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
 - `Fcitx5-<run>-<base|full>-x64-no-runtime-setup.exe`: 현재 사용자에게 Visual C++ 런타임 및 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
 
-설치 프로그램은 Program Files에 런타임 트리를 배포하고, 동일한 x64 Core를 공유하는 x64/x86 TSF DLL을 등록한 뒤 설치 실행 사용자의 입력기를 구성하고 Core를 시작합니다. 로그인 시 시작은 기본 해제되어 있으며 수동 서비스 중지 상태를 존중합니다. 자세한 내용은 [설치 프로그램 설계](docs/windows-installer-design.md)를 참조하세요.
+ARM64 에디션(Windows 11 ARM64 build 22000 이상용) 역시 런타임 포함 여부에 따라 두 가지로 제공됩니다.
+
+- `Fcitx5-<run>-<base|full>-arm64-setup.exe`: ARM64 Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
+- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`: 현재 사용자에게 ARM64 Visual C++ 런타임 및 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
+
+ARM64 패키지는 Windows on Arm의 x86 에뮬레이션에서 실행되는 x86 Inno Setup 부트스트래퍼를 사용합니다. 설치되는 Core, Renderer, 설정 프로그램, 도우미 및 플러그인은 네이티브 ARM64이며, `tsf/fcitx5-arm64.dll`은 **ARM64X** 하이브리드 PE(네이티브 ARM64 및 Prism 에뮬레이션 x64 앱 모두 지원), `tsf/x86/fcitx5-x86.dll`은 32비트 앱용으로 동일한 ARM64 Core를 공유합니다. Microsoft 사전 요구 런타임은 SHA256 고정 및 서명 검증이 적용됩니다. x64 패키지는 기존과 동일하게 x64 Core 및 x64/x86 TSF DLL을 등록합니다. 설치 프로그램은 Program Files에 런타임 트리를 배포하고 설치 실행 사용자의 입력기를 구성하며 Core를 시작합니다. 로그인 시 시작은 기본 해제되어 있으며 수동 서비스 중지 상태를 존중합니다. 자세한 내용은 [설치 프로그램 설계](docs/windows-installer-design.md)를 참조하세요.
 
 업그레이드 시 현재 버전을 계속 사용할 수 있도록 유지한 채 새 버전을 스테이징하고 종료 코드 `3010`을 반환하며, Windows 재시작 후 적용을 완료합니다. 상태 조회, 취소 및 복구 절차는 [지연 재시작 업그레이드](docs/windows-reboot-upgrade-design.md)를 참조하세요.
 
@@ -52,7 +57,7 @@ AMD64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별�
 
 ## 빌드 및 배포
 
-사전 요구 사항: CMake 3.27+, Git, MSYS2 `clang64` 패키지, 독립 LLVM(MSVC 14.52+ 사용 시 LLVM 22+), ImageMagick, 그리고 C++ 도구·Windows SDK·ATL·MSBuild·NuGet이 포함된 Visual Studio. 설정 프로그램을 실행하려면 Visual C++ 런타임 및 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 필요합니다. 전체 의존성 목록은 [사전 요구 사항](docs/build.md#prerequisites)을 참조하세요.
+사전 요구 사항: CMake 3.27+, Git, MSYS2 `clang64`(x64) 또는 `clangarm64`(ARM64) 패키지, 독립 LLVM(MSVC 14.52+ 사용 시 LLVM 22+), ImageMagick, 그리고 C++ 도구·Windows SDK·ATL·MSBuild·NuGet이 포함된 Visual Studio(ARM64X 빌드는 ARM64/ARM64EC 도구 및 ARM64 ATL 추가 필요). 설정 프로그램을 실행하려면 해당 아키텍처의 Visual C++ 런타임 및 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 필요합니다. 전체 의존성 목록은 [사전 요구 사항](docs/build.md#prerequisites)을 참조하세요.
 
 저장소 루트의 Windows PowerShell에서 `base` 에디션을 빌드 및 배포합니다:
 

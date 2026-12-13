@@ -7,7 +7,7 @@
 - 这是使用 C++20、CMake、PowerShell 和 Windows SDK 的 Fcitx5 Windows 移植版本，最低支持 Windows 10 1809 x64（build 17763）。
 - 根工程、`win32` TSF 工程和 `win32/settings` WinUI 工程彼此独立，不得混用它们的编译器、头文件、运行库或构建缓存。
 - Core 是独立进程，TSF DLL 加载到应用进程；两者通过用户级 Named Pipe 通信，不跨进程共享 C++ 对象、分配器或引擎 ABI。Settings 也通过 IPC 访问 Core。
-- `win32/ipc/protocol.h` 的协议变更必须同步更新 Core、TSF DLL 和 Settings。x64/x86 TSF 使用独立构建树，共享同一 x64 Core。CI 构建 x64/x86，ARM64 TSF 尚未适配。
+- `win32/ipc/protocol.h` 的协议变更必须同步更新 Core、TSF DLL 和 Settings。x64/x86 与 ARM64X/x86 TSF 使用独立构建树，分别共享同架构 64 位 Core（x64 Core 或 ARM64 Core）；CI 构建并打包 x64 与 Windows 11 ARM64（ARM64 Core + ARM64X/x86 TSF）。
 - 报告结果时明确区分自动化 probe、免注册测试和真实系统/应用验证。
 
 ## 目录与文档
@@ -30,7 +30,7 @@
 ### 工具链与进程部署
 
 - **根工程（Core）**：MSYS2 `clang64`（Clang Windows GNU 工具链），默认关闭 X11、Wayland、DBus、server 和上游 keyboard engine。Windows `StandardPaths` 要求宿主位于安装树的 `bin`，资源位于 `share`/`share/fcitx5`。
-- **TSF 工程（`win32`）**：独立 LLVM（配合 MSVC 14.52+ 时需 LLVM 22+，`clang`/`clang++`/`llvm-rc`）+ Windows SDK/ATL；TIP、helper、渲染器（`Fcitx5Renderer.exe`，仅 x64 构建）与原生翻译库统一静态链接 MSVC CRT，部署前审计普通和延迟 PE imports。
+- **TSF 工程（`win32`）**：独立 LLVM（配合 MSVC 14.52+ 时需 LLVM 22+，`clang`/`clang++`/`llvm-rc`）+ Windows SDK/ATL；TIP（x64/x86 及由 ARM64 + ARM64EC 切片链接而成的 ARM64X `fcitx5-arm64.dll`）、helper、渲染器（`Fcitx5Renderer.exe`，x64 与 ARM64 均构建）与原生翻译库统一静态链接 MSVC CRT，部署前审计普通和延迟 PE imports（ARM64X 另审计 LoadConfig/DVRT 与 COM 导出）。
 - **Settings 工程（`win32/settings`）**：独立 MSBuild 工程与动态 CRT（framework-dependent Windows App SDK 1.8）。共享翻译、日志和协议源码在各工程分别编译，不共享运行库二进制。
 - TSF 激活后在后台启动相邻安装树中的 `bin/Fcitx5.exe`；部署树中的 Settings 位于 `settings/Fcitx5Settings.exe`，WebView2 离屏渲染进程位于 `render/Fcitx5Renderer.exe`（WebView 模式下由宿主 Core 按固定相对路径单实例拉起）。部署脚本不执行注册、注销或服务启动。
 
@@ -66,7 +66,7 @@
 
 ### 尚未完成或待真实系统验收
 
-- 完整 Windows `InputContext`、死键/AltGr/复杂布局、完整密码 context、周边文本映射、断线提交可靠性、完整无障碍、普通托盘、剪贴板、ARM64 TSF、代码签名部署。
+- 完整 Windows `InputContext`、死键/AltGr/复杂布局、完整密码 context、周边文本映射、断线提交可靠性、完整无障碍、普通托盘、剪贴板、代码签名部署；ARM64 真实物理机上的原生/Prism x64/WOW64 x86 应用输入与安装/升级验收待实测。
 - 真实系统与宿主矩阵验收：全部双拼方案、码表/温州话/注音/Rime/Hangul/Mozc/SKK 在普通用户环境与真实应用中的输入与语言栏派发、WebView 皮肤渲染与社区主题稳定性、跨屏混合 DPI/主题、真实 UWP/现代应用派发、x86/UAC 真实应用输入，以及干净 VM 中的完整安装、含运行库部署、开机时序延迟升级与重启清理。
 
 ## 开始任务前

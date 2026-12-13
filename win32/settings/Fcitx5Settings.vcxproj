@@ -35,10 +35,13 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
-    <OutDir>$(ProjectDir)..\build\settings\$(Configuration)\</OutDir>
-    <IntDir>$(ProjectDir)..\build\settings\obj\$(Configuration)\</IntDir>
+    <OutDir Condition="'$(Platform)'=='x64'">$(ProjectDir)..\build\settings\$(Configuration)\</OutDir>
+    <OutDir Condition="'$(Platform)'!='x64'">$(ProjectDir)..\build\settings\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir Condition="'$(Platform)'=='x64'">$(ProjectDir)..\build\settings\obj\$(Configuration)\</IntDir>
+    <IntDir Condition="'$(Platform)'!='x64'">$(ProjectDir)..\build\settings\obj\$(Platform)\$(Configuration)\</IntDir>
     <TargetName>Fcitx5Settings</TargetName>
-    <I18nBuildDir Condition="'$(I18nBuildDir)'==''">$(ProjectDir)..\build\settings\i18n\$(Configuration)</I18nBuildDir>
+    <I18nBuildDir Condition="'$(I18nBuildDir)'=='' and '$(Platform)'=='x64'">$(ProjectDir)..\build\settings\i18n\$(Configuration)</I18nBuildDir>
+    <I18nBuildDir Condition="'$(I18nBuildDir)'=='' and '$(Platform)'!='x64'">$(ProjectDir)..\build\settings\i18n\$(Platform)\$(Configuration)</I18nBuildDir>
     <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
     <AppxPackage>false</AppxPackage>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
