@@ -31,7 +31,7 @@ target_include_directories(${TSF_TARGET} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_compile_options(${TSF_TARGET} PRIVATE "-Wno-dll-attribute-on-redeclaration")
 
-target_link_libraries(${TSF_TARGET} tsf)
+target_link_libraries(${TSF_TARGET} PRIVATE tsf)
 
 if(ENABLE_MODERN_TSF_CATEGORIES)
     target_compile_definitions(${TSF_TARGET} PRIVATE FCITX5_MODERN_TSF_CATEGORIES)
