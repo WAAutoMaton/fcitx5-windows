@@ -60,7 +60,8 @@ if(TSF_ARCH STREQUAL "arm64" AND TSF_ARM64EC_BUILD_DIR)
         "${_arm64ec_tsf_lib}"
         "${_arm64ec_i18n_lib}"
         "${_arm64ec_boost_lib}"
-        "${_arm64ec_diag_lib}")
+        "${_arm64ec_diag_lib}"
+        softintrin)
     set_property(TARGET ${TSF_TARGET} APPEND PROPERTY LINK_DEPENDS
         "${_arm64ec_slice_lib}"
         "${_arm64ec_tsf_lib}"

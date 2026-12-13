@@ -693,6 +693,11 @@ jobs:
             build/ci-arm64/tsf/Testing/Temporary/*.log
             build/ci-arm64/tsf/CMakeFiles/CMakeError.log
             build/ci-arm64/tsf/CMakeFiles/CMakeOutput.log
+            build/ci-arm64/tsf-ec/CMakeFiles/CMakeError.log
+            build/ci-arm64/tsf-ec/CMakeFiles/CMakeOutput.log
+            build/ci-arm64/tsf-x86/Testing/Temporary/*.log
+            build/ci-arm64/tsf-x86/CMakeFiles/CMakeError.log
+            build/ci-arm64/tsf-x86/CMakeFiles/CMakeOutput.log
 
   test-arm64:
     needs: build-arm64
