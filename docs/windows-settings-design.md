@@ -1,12 +1,12 @@
 # Windows 输入法设置设计与实现
 
-当前协议为 **v17**。设置程序为独立的 WinUI 3 应用（`Fcitx5Settings.exe`，C++/WinRT + XAML），最低支持 Windows 10 1809 x64（build 17763），通过用户/session 级 Named Pipe 与 Core 通信。Core 是所有配置的唯一写入者和运行时状态管理者。
+当前协议为 **v19**。设置程序为独立的 WinUI 3 应用（`Fcitx5Settings.exe`，C++/WinRT + XAML），最低支持 Windows 10 1809 x64（build 17763），通过用户/session 级 Named Pipe 与 Core 通信。Core 是所有配置的唯一写入者和运行时状态管理者。
 
 ## 当前方案
 
 - **入口**：语言栏输入模式项的右键菜单在动态状态动作下方提供五项固定命令（“输入法设置”“用户数据文件夹”“重启服务”“关闭服务”“关于”）。
 - **输入法列表与添加窗口**：默认列表为英文键盘和拼音。用户可添加已安装的输入法、删除（至少保留一个可用条目）并调整顺序。点击添加打开独立的选择窗口，左侧按本地化语言分组（`zh`/`zh_CN`/`zh_TW`/`zh_HK` 分别显示为“中文”“简体中文”“繁体中文”“中文（香港）”，空代码归入“其他”，未映射代码显示原代码），包含非键盘输入法的语言排在前面，仅含键盘候选的语言排在后面；右侧列出该语言下的全部可用条目，已添加的条目以禁用灰显样式展示且不可选中。
-- **可用输入法范围**：`base` 版包含拼音、双拼及八种 `fcitx5-chinese-addons` 码表（五笔字型、五笔拼音、仓颉、电报码、二笔、冰蟾、晚风、自然码）；`full` 版额外包含 Rime、温州话、注音及 `fcitx5-table-extra` 的 25 张码表；`windowskeyboard` 同时发布多语言键盘透传条目。
+- **可用输入法范围**：`base` 版包含拼音、双拼及八种 `fcitx5-chinese-addons` 码表（五笔字型、五笔拼音、仓颉、电报码、二笔、冰蟾、晚风、自然码）；`full` 版额外包含 Hangul（韩语）、Mozc（日语）、Rime、SKK（日语）、温州话、注音及 `fcitx5-table-extra` 的 25 张码表；`windowskeyboard` 同时发布多语言键盘透传条目。
 - **保存语义**：列表增删改序即时保存；引擎选项与全局设置修改在点击**应用**时保存且窗口保持打开。有未应用草稿时切换页面提示保存/放弃/取消，关闭窗口放弃未应用草稿。
 - **全局设置与插件/词库页**：拼音页包含只读**词库**分页（热重载与目录见 [pinyin.md](pinyin.md#third-party-dictionaries)）；全局设置包含**常规**（UI 语言与候选框布局）、只读**插件**（不触发按需加载，见 [windows-plugins.md](windows-plugins.md)）、**皮肤**（见 [WebView 皮肤设计](windows-webview-skin-design.md)）、**快捷键**和**开发者选项**五个分页。UI 语言重启服务后生效，详见 [UI 国际化设计](windows-ui-localization-design.md)。
 
@@ -15,7 +15,7 @@
 - `win32/tsf/langbaritem.cpp`：实现 `ITfLangBarItemButton`，显示输入法图标/标签与名称，左键轮换，右键菜单与 `InitMenu`/`OnMenuSelect` 共享动态状态区和五项固定命令。
 - `win32/tsf/aboutwindow.cpp`：原生非模态“关于”窗口，显示架构、CI 构建信息、commit 及项目/许可证链接。
 - `win32/tsf/pollstate.cpp`、`servicecontrol.cpp`：TSF 消息调度、100 ms 状态轮询与后台服务/目录控制。
-- `win32/ipc/protocol.h`、`inputmethodprotocol.h`、`statusmenuprotocol.h`：v17 协议 framing、输入法目录与语言元数据、引擎选项描述、全局语言/日志/快捷键/候选框布局、词库/插件查询、候选动作、状态菜单与宿主命令。
+- `win32/ipc/protocol.h`、`inputmethodprotocol.h`、`statusmenuprotocol.h`：v19 协议 framing、输入法目录与语言元数据、引擎选项描述、全局语言/日志/快捷键/候选框布局/渲染模式与皮肤、词库/插件/皮肤查询、渲染通道附着、候选动作（含翻页）与悬停、状态菜单与宿主命令。
 - `src/main.cpp`、`windowsinputmethods.cpp`：Core 初始化、拼音预热、内存输入法组建立、目录枚举、共享面板声明、配置校验与列表轮换。
 - `src/windowssettings.cpp`、`windowsfrontend.cpp`：权威配置持久化、引擎配置应用与 context 同步。
 - `src/windowsdictionaries.cpp`、`windowsplugins.cpp`：第三方词库目录扫描与重载、独立插件发现与只读 addon 状态查询。
@@ -51,7 +51,7 @@ flowchart LR
 - WinUI、XAML 与窗口消息循环位于独立进程，Settings 关闭或崩溃不影响应用中的 TSF 生命周期。
 - Core 按自身安装树固定启动相邻 `settings/Fcitx5Settings.exe`，不搜索 PATH，不接收客户端传入路径；`OpenSettings` 回复确认启动/激活请求后立即返回，不阻塞 Core 事件循环。
 - Settings 通过用户/session 级 named mutex/event 保证单实例，重复打开激活已有窗口；打开设置不改变当前输入法，也不将编辑器窗口作为模态 owner。
-- 桌面 TSF 激活时在后台工作线程启动相邻 `bin/Fcitx5.exe`；重启服务会优雅停止并重启 Core（若 Settings 原本打开则在 Core 就绪后重开）；关闭服务优雅停止两者并在 `%LOCALAPPDATA%/fcitx5` 记录当前登录会话的手动停止状态（失败重试间隔 10 秒，超时报错，不按进程名强杀）。若 TSF 宿主正是 Settings 自身，由短暂的 `Fcitx5 --restart-services/--stop-services` 控制进程协调退出。
+- 桌面 TSF 激活时在后台工作线程启动相邻 `bin/Fcitx5.exe`；重启服务会优雅停止并重启 Core（若 Settings 原本打开则在 Core 就绪后重开）；关闭服务依次优雅停止 `Settings`、`Renderer` 与 `Core`，并在 `%LOCALAPPDATA%/fcitx5` 记录当前登录会话的手动停止状态（失败重试间隔 10 秒，超时报错，不按进程名强杀）。若 TSF 宿主正是 Settings 自身，由短暂的 `Fcitx5 --restart-services/--stop-services` 控制进程协调退出。
 - 提权桌面 TSF 通过已运行的宿主 Core 执行设置、目录与服务命令，见 [UAC 方案](windows-uac-ipc-design.md)。
 
 ## 右键菜单与关于窗口
@@ -85,17 +85,19 @@ flowchart LR
 
 ## IPC 与配置所有权
 
-v17 协议中以下全局消息强制 `contextId = 0`；`CycleInputMethod`、`SelectInputMethod`、候选动作和状态菜单校验 context 归属与焦点。AppContainer 输入入口仅开放输入、`GetGlobalSettings` 及限流的 `OpenSettings`。`KeyReply` 返回当前条目、子模式显示信息、详细日志状态、候选代次、候选框布局和状态菜单 revision。
+v19 协议中以下全局消息强制 `contextId = 0`；`CycleInputMethod`、`SelectInputMethod`、候选动作、`AttachRenderChannel`、`HoverCandidate` 和状态菜单校验 context 归属与焦点。AppContainer 输入入口仅开放输入、`GetGlobalSettings`、限流的 `OpenSettings`、`CandidateAction`、`AttachRenderChannel` 与 `HoverCandidate`，拒绝 `GetSkins`、配置写入与状态菜单。`KeyReply` 返回当前条目、子模式显示信息、详细日志状态、候选代次、候选框布局、当前生效渲染模式（`activeRenderMode`）、皮肤 revision（`skinRevision`）、选中/翻页状态与状态菜单 revision。
 
 | 请求 | 内容与回复 |
 | --- | --- |
 | `OpenSettings` | 无路径参数；返回启动/激活结果 |
-| `GetGlobalSettings` / `SetGlobalSettings` | 查询/保存 UI 语言、`detailedLogging`、六项快捷键与 `candidateLayout`（共享独立 revision）；返回解析语言与 Core 当前语言 |
+| `GetGlobalSettings` / `SetGlobalSettings` | 查询/保存 UI 语言、`detailedLogging`、六项快捷键、`candidateLayout`、`candidateRenderMode` 与 `activeSkin`（共享独立 revision）；返回解析语言与 Core 当前语言 |
 | `GetInputMethods` / `SetInputMethods` | 目录（含 `id`、`name`、`icon`、`iconLabel`、`panel`、`language`、`available`、`keyboard`）与有序列表；共享 revision，拒绝空列表与重复 ID |
 | `GetMethodConfig` / `SetMethodConfig` | 读取引擎公开选项描述或提交 `path`/`value`，校验类型、范围、枚举、按键语法与 revision |
 | `GetSettings` / `SetSettings` | 兼容旧拼音设置（`scheme`、`profile`、`revision`），`GB` 映射到上游 `GB Standard` 并回读验证 |
 | `GetDictionaries` | 返回第三方词库目录及各词库路径与加载状态 |
 | `GetPlugins` | 只读返回个人插件目录与已发现 addon 元数据/状态 |
+| `GetSkins` | 只读返回用户皮肤目录、WebView2 Runtime/渲染器状态、当前/已加载皮肤及扫描到的皮肤列表 |
+| `AttachRenderChannel` / `HoverCandidate` | 绑定当前焦点连接的只读共享内存帧池通道，以及转发 WebView 候选悬停状态 |
 | `OpenUserDataFolder` / `RestartServices` / `StopServices` | HostOnly / UAC 客户端请求宿主执行固定操作（空 payload） |
 
 Settings 直接编译 `win32/tsf/pipeclient.cpp` 复用协议/传输头，通过 C++/WinRT `resume_background()` 在后台线程执行 I/O。保存超时不重放写请求，重连后先查询核对；重复提交已生效配置幂等成功。
@@ -117,7 +119,7 @@ Settings 直接编译 `win32/tsf/pipeclient.cpp` 复用协议/传输头，通过
 
 ## 开发日志与全局选项
 
-全局配置存储在 `conf/windows-ui.conf` **v4**，独立于 `windows.conf`。v1/v2 补齐默认快捷键，v1 默认关闭日志，v1–v3 默认竖排候选框，下次成功保存写入 v4。
+全局配置存储在 `conf/windows-ui.conf` **v5**，独立于 `windows.conf`。v1/v2 补齐默认快捷键，v1 默认关闭日志，v1–v3 默认竖排候选框，v1–v4 默认 `CandidateRenderMode=webview` 与 `ActiveSkin=win11-fluent`，下次成功保存写入 v5。
 
 - **候选框布局**：在**常规**分页切换竖排/横排，TSF 下一次收到 Core 状态回复即应用。
 - **日志**：Core 默认记录 `Info` 级别引擎日志，开启详细日志后即时切到 `Debug` 并启用 Core/TSF/Settings 结构化 JSON Lines 日志（含 Settings 操作阶段、退出与异常诊断，致命路径尝试 250 ms 排空）。详见 [开发日志设计](windows-developer-logging-design.md)。
@@ -127,10 +129,10 @@ Settings 直接编译 `win32/tsf/pipeclient.cpp` 复用协议/传输头，通过
 
 全局**快捷键**分页配置轮换键（默认 `Control+space`）与直切第 1～5 项（默认 `Control+Alt+1`～`Control+Alt+5`），按列表原始位置生效，目标不存在或不可用时透传。清空即禁用，重复或非法组合无法保存。
 
-- 快捷键存储在 `windows-ui.conf` v4 的 `[Shortcuts]` 节（`0` 为轮换，`1`～`5` 为直切，多组合用分号分隔，每项最多 512 字节、16 个组合）。保存后 Core 即时生效，活动 TSF 在下一次配置轮询时更新缓存与 preserved keys。
+- 快捷键存储在 `windows-ui.conf` v5 的 `[Shortcuts]` 节（`0` 为轮换，`1`～`5` 为直切，多组合用分号分隔，每项最多 512 字节、16 个组合）。保存后 Core 即时生效，活动 TSF 在下一次配置轮询时更新缓存与 preserved keys。
 - 共享解析与编码位于 `win32/ipc/shortcuts.h` 和 `portablekey.h`，支持修饰键、普通键、扫描码 `<scanCode>` 及 `F1`～`F24`。Win 键组合通过普通键回调路由。
 - 全局快捷键与引擎 `KeyList` 均提供多行编辑和独立录制对话框：录制框聚焦时临时安装 `WH_KEYBOARD_LL` hook（仅前台生效，失焦/关闭即释放），区分左右修饰键且忽略自动重复/松键覆盖；确认后替换选区或追加一行，需点击**应用**保存。
-- 验证：`test_keycapture`（单元测试）、`scripts/test-settings-keycapture.ps1`（合成按键录制）、`scripts/test-settings-shortcuts.ps1`（默认快捷键、编辑/校验、v2→v4 迁移及候选框布局切换）、`inputmethods_probe` 与 `tsf_probe --cycles`。
+- 验证：`test_keycapture`（单元测试）、`scripts/test-settings-keycapture.ps1`（合成按键录制）、`scripts/test-settings-shortcuts.ps1`（默认快捷键、编辑/校验、旧配置迁移与候选框布局切换）、`inputmethods_probe` 与 `tsf_probe --cycles`。
 
 ## 持久化与状态一致性
 
@@ -145,7 +147,7 @@ Settings 直接编译 `win32/tsf/pipeclient.cpp` 复用协议/传输头，通过
 - `test_langbar`、`test_protocol`、`test_settingsfile`、`test_keycapture`。
 - `ipc_probe`、`settings_probe`（含 `--read-only-file`）、`tsf_probe`、`inputmethods_probe` / `scripts/test-inputmethods.ps1`。
 - `scripts/test-settings-ui.ps1`（真实 Core + WinUI：增删改序、添加窗口、模糊拼音/双拼、词库页、重启恢复、单实例与截图）。
-- 隔离 `-UiTest` Settings + `ui_fixture` 脚本：`test-ui-localization.ps1`、`test-settings-shortcuts.ps1`、`test-settings-keycapture.ps1`、`test-settings-plugins.ps1`、`test-settings-exit-logging.ps1`、`test-settings-stability.ps1`、`test-settings-punctuation.ps1`。
+- 隔离 `-UiTest` Settings + `ui_fixture` 脚本：`test-ui-localization.ps1`、`test-settings-shortcuts.ps1`、`test-settings-keycapture.ps1`、`test-settings-plugins.ps1`、`test-settings-skin.ps1`、`test-settings-exit-logging.ps1`、`test-settings-stability.ps1`、`test-settings-punctuation.ps1`。
 
 待实机验收：
 

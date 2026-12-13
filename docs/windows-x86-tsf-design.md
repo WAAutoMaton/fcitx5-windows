@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-x64 Windows（Windows 10 1809 及以上）使用独立的 x64/x86 TSF 构建树，两个前端共享同一 x64 Core 和 Settings。构建、部署、打包、双 registry view 注册/注销及延迟升级快照/恢复均已接入；CI 使用固定 LLVM `22.1.8` 运行 x86 CTest、跨架构 Pipe probe、双架构部署审计与机器级双架构注册 smoke。真实 x86 应用输入、代码签名与完整升级/重启卸载待系统验收。
+x64 Windows（Windows 10 1809 及以上）使用独立的 x64/x86 TSF 构建树，两个前端共享同一 x64 Core、`render/Fcitx5Renderer.exe`（跨架构定宽共享内存帧池）和 Settings。构建、部署、打包、双 registry view 注册/注销及延迟升级快照/恢复均已接入；CI 使用固定 LLVM `22.1.8` 运行 x86 CTest、跨架构 Pipe probe、双架构部署审计与机器级双架构注册 smoke。真实 x86 应用输入、代码签名与完整升级/重启卸载待系统验收。
 
 | 宿主进程 | 加载的 TSF | Core |
 | --- | --- | --- |
@@ -35,14 +35,16 @@ ctest --test-dir ./build/tsf-x86 --output-on-failure
 ```text
 <ProgramFiles>/Fcitx5/
   bin/Fcitx5.exe
+  render/Fcitx5Renderer.exe
   tsf/fcitx5-x86_64.dll
   tsf/x86/fcitx5-x86.dll
   settings/Fcitx5Settings.exe
+  share/fcitx5/skins/...
   share/locale/...
   setup/...
 ```
 
-`installationRootForAddress()` 兼容两处 TSF 路径，两个前端共用同一 Core、Settings、翻译目录与安装状态，无需 x86 Core 或额外 VC++ 运行库。提权 TSF 通过已运行宿主 Core 执行服务操作（见 [UAC 方案](windows-uac-ipc-design.md)）；Sandboxie 与 AppContainer 沿用各自宿主策略。
+`installationRootForAddress()` 兼容两处 TSF 路径，两个前端共用同一 Core、Renderer、Settings、皮肤与翻译目录及安装状态，无需 x86 Core/Renderer 或额外 VC++ 运行库。提权 TSF 通过已运行宿主 Core 执行服务操作（见 [UAC 方案](windows-uac-ipc-design.md)）；Sandboxie 与 AppContainer 沿用各自宿主策略。
 
 ## 注册与升级
 

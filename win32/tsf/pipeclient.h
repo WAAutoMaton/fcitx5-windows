@@ -39,6 +39,9 @@ class PipeClient {
     bool candidateAction(uint64_t contextId, uint64_t candidateGeneration,
                          ipc::CandidateAction action, uint32_t index,
                          KeyReply &reply);
+    bool hoverCandidate(uint64_t contextId, uint64_t candidateGeneration,
+                        ipc::CandidateHoverTarget target, uint32_t index,
+                        uint32_t hoverSerial);
     bool getStatusMenu(uint64_t contextId, ipc::StatusMenuReply &reply);
     bool activateStatusMenu(uint64_t contextId, uint64_t generation,
                             uint32_t node, ipc::StatusMenuActionReply &reply);

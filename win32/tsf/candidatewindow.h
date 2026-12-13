@@ -4,6 +4,7 @@
 #include <atlbase.h>
 #include <d2d1.h>
 #include <dwrite.h>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,10 @@ namespace fcitx {
 class CandidateWindow {
   public:
     enum class ThemeMode { Light, Dark, HighContrast };
+    struct Callbacks {
+        std::function<void(uint32_t index)> onSelectCandidate;
+        std::function<void(bool next)> onPage;
+    };
     struct Palette {
         COLORREF background = 0;
         COLORREF border = 0;
@@ -22,12 +27,19 @@ class CandidateWindow {
         COLORREF highlightText = 0;
         COLORREF highlightLabel = 0;
         COLORREF highlightComment = 0;
+        COLORREF hover = 0;
+        COLORREF hoverText = 0;
+        COLORREF hoverLabel = 0;
+        COLORREF hoverComment = 0;
     };
 
     CandidateWindow() = default;
     CandidateWindow(const CandidateWindow &) = delete;
     CandidateWindow &operator=(const CandidateWindow &) = delete;
     ~CandidateWindow();
+    void setCallbacks(Callbacks callbacks) {
+        callbacks_ = std::move(callbacks);
+    }
     static ThemeMode detectSystemTheme();
     static Palette paletteForTheme(ThemeMode mode);
     // anchor is in the owner's logical screen coordinates (TSF GetTextExt).
@@ -79,13 +91,25 @@ class CandidateWindow {
     HRESULT draw(ID2D1RenderTarget *target, ID2D1SolidColorBrush *brush);
     void finishPaint(HRESULT result);
     void paint();
+    uint32_t hitTest(int xPx, int yPx) const;
+    void setHovered(uint32_t index);
+    void handleMouseMove(int xPx, int yPx);
+    void handleMouseLeave();
+    void handleLeftButtonDown(int xPx, int yPx);
+    void handleLeftButtonUp(int xPx, int yPx);
+    void handleMouseWheel(int delta);
     HWND window_ = nullptr;
     HINSTANCE module_ = nullptr;
+    Callbacks callbacks_;
     std::vector<Row> rows_;
     std::vector<Placement> placements_;
     win32::ipc::CandidateLayout candidateLayout_ =
         win32::ipc::CandidateLayout::Vertical;
     uint32_t selected_ = UINT32_MAX;
+    uint32_t hovered_ = UINT32_MAX;
+    uint32_t pressed_ = UINT32_MAX;
+    bool trackingMouse_ = false;
+    int wheelDelta_ = 0;
     RECT anchor_{};
     UINT dpi_ = 96;
     float width_ = 180;

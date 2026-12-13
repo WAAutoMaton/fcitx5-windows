@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -10,14 +11,35 @@
 namespace fcitx::win32::ipc {
 
 constexpr uint32_t kRenderPoolMagic = 0x46524D50; // 'FRMP'
-constexpr uint32_t kRenderPoolVersion = 1;
+constexpr uint32_t kRenderPoolVersion = 2;
 constexpr uint32_t kRenderPoolSlots = 3;
 constexpr uint32_t kRenderMaxWidth = 2560;
 constexpr uint32_t kRenderMaxHeight = 1440;
 constexpr uint32_t kRenderSlotBytes = 4 * 1024 * 1024; // 4 MiB per slot
-constexpr uint32_t kRenderHeaderBytes = 512;
+constexpr uint32_t kRenderHeaderBytes = 2048;
 constexpr uint32_t kRenderPoolTotalBytes =
     kRenderHeaderBytes + kRenderPoolSlots * kRenderSlotBytes;
+constexpr uint32_t kMaxRenderHitCandidates = 32;
+
+enum RenderHitFlags : uint8_t {
+    kRenderHitPrevEnabled = 1 << 0,
+    kRenderHitNextEnabled = 1 << 1,
+    kRenderHitHoverSupported = 1 << 2,
+};
+
+struct alignas(4) RenderHitRect {
+    int16_t left = 0;
+    int16_t top = 0;
+    int16_t right = 0;
+    int16_t bottom = 0;
+    bool empty() const { return right <= left || bottom <= top; }
+    bool contains(int32_t x, int32_t y) const {
+        return !empty() && x >= left && x < right && y >= top && y < bottom;
+    }
+    bool operator==(const RenderHitRect &) const = default;
+};
+static_assert(sizeof(RenderHitRect) == 8,
+              "RenderHitRect must have fixed x86/x64 size");
 
 struct alignas(64) SharedFrameSlotHeader {
     std::atomic<uint64_t> sequence; // Odd while writing; even when stable.
@@ -36,9 +58,18 @@ struct alignas(64) SharedFrameSlotHeader {
     uint32_t pixelOffsetBytes;
     uint32_t pixelByteCount;
     uint64_t producedTickUs;
-    uint64_t reserved;
+    uint32_t hoverSerial;
+    uint16_t candidateRectCount;
+    uint8_t hitFlags;
+    uint8_t hoverTargetKind;
+    int32_t hoverTargetIndex;
+    uint32_t reserved0;
+    RenderHitRect prevPageRect;
+    RenderHitRect nextPageRect;
+    RenderHitRect candidateRects[kMaxRenderHitCandidates];
+    uint8_t reservedPad[104];
 };
-static_assert(sizeof(SharedFrameSlotHeader) == 128,
+static_assert(sizeof(SharedFrameSlotHeader) == 512,
               "SharedFrameSlotHeader must have fixed x86/x64 size");
 static_assert(std::atomic<uint64_t>::is_always_lock_free,
               "Lock-free 64-bit atomics are required for x86/x64 seqlock");
@@ -71,6 +102,14 @@ struct RenderedFrameMetadata {
     int32_t contentInsetRightPx = 0;
     int32_t contentInsetBottomPx = 0;
     uint64_t producedTickUs = 0;
+    uint32_t hoverSerial = 0;
+    uint16_t candidateRectCount = 0;
+    uint8_t hitFlags = 0;
+    uint8_t hoverTargetKind = 0;
+    int32_t hoverTargetIndex = -1;
+    RenderHitRect prevPageRect{};
+    RenderHitRect nextPageRect{};
+    std::array<RenderHitRect, kMaxRenderHitCandidates> candidateRects{};
 };
 
 inline bool validRenderedFrameGeometry(uint32_t widthPx, uint32_t heightPx,
@@ -197,6 +236,13 @@ class FramePoolWriter {
             slot.widthPx = 0;
             slot.heightPx = 0;
             slot.pixelByteCount = 0;
+            slot.hoverSerial = 0;
+            slot.candidateRectCount = 0;
+            slot.hitFlags = 0;
+            slot.hoverTargetKind = 0;
+            slot.hoverTargetIndex = -1;
+            slot.prevPageRect = {};
+            slot.nextPageRect = {};
             slot.sequence.store(prev + 1ULL, std::memory_order_release);
         }
     }
@@ -253,6 +299,22 @@ class FramePoolWriter {
         slot.pixelOffsetBytes = offset;
         slot.pixelByteCount = byteCount;
         slot.producedTickUs = meta.producedTickUs;
+        slot.hoverSerial = meta.hoverSerial;
+        const uint16_t rectCount =
+            meta.candidateRectCount <= kMaxRenderHitCandidates
+                ? meta.candidateRectCount
+                : static_cast<uint16_t>(kMaxRenderHitCandidates);
+        slot.candidateRectCount = rectCount;
+        slot.hitFlags = meta.hitFlags;
+        slot.hoverTargetKind = meta.hoverTargetKind;
+        slot.hoverTargetIndex = meta.hoverTargetIndex;
+        slot.reserved0 = 0;
+        slot.prevPageRect = meta.prevPageRect;
+        slot.nextPageRect = meta.nextPageRect;
+        for (uint32_t i = 0; i < rectCount; ++i)
+            slot.candidateRects[i] = meta.candidateRects[i];
+        for (uint32_t i = rectCount; i < kMaxRenderHitCandidates; ++i)
+            slot.candidateRects[i] = {};
 
         slot.sequence.store(seq + 1ULL, std::memory_order_release);
         header->latestSlot.store(slotIndex, std::memory_order_release);
@@ -383,6 +445,20 @@ class FramePoolReader {
             meta.contentInsetRightPx = slot.contentInsetRightPx;
             meta.contentInsetBottomPx = slot.contentInsetBottomPx;
             meta.producedTickUs = slot.producedTickUs;
+            meta.hoverSerial = slot.hoverSerial;
+            meta.candidateRectCount = slot.candidateRectCount;
+            meta.hitFlags = slot.hitFlags;
+            meta.hoverTargetKind = slot.hoverTargetKind;
+            meta.hoverTargetIndex = slot.hoverTargetIndex;
+            meta.prevPageRect = slot.prevPageRect;
+            meta.nextPageRect = slot.nextPageRect;
+            if (meta.candidateRectCount > kMaxRenderHitCandidates)
+                return false;
+            for (uint32_t i = 0; i < meta.candidateRectCount; ++i)
+                meta.candidateRects[i] = slot.candidateRects[i];
+            for (uint32_t i = meta.candidateRectCount;
+                 i < kMaxRenderHitCandidates; ++i)
+                meta.candidateRects[i] = {};
             const uint32_t offset = slot.pixelOffsetBytes;
             const uint32_t byteCount = slot.pixelByteCount;
 

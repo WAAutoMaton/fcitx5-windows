@@ -28,7 +28,8 @@ TSF ActivateEx
 - `sameLogin()` 保持严格语义；仅桌面管理入口显式启用 UAC linked-token 分支。
 - 保持原有 Pipe 名称、用户专用 DACL、完整性标签、SQOS、超时/取消与 context owner 校验，不添加 Everyone/匿名 ACE，不降低管理 Pipe 完整性。
 - 不信任客户端在 Hello 或 payload 中上报的 SID、LUID、提权状态或句柄；UAC 身份校验完全基于本地与内核模拟 token，无需修改协议线格式。
-- `-input` 受限入口和 AppContainer 继续使用严格登录匹配及 `AuthenticateServer` 句柄校验，不适用 UAC 例外。
+- `-input` 受限入口和 AppContainer 继续使用严格登录匹配及 `AuthenticateServer` 句柄校验，不适用 UAC 例外；WebView 渲染器的 `-render` 内部控制通道同样严格要求 `ExactLogin`。
+- **WebView 渲染通道边界**：`AttachRenderChannel` 由普通权限 Core 通过 `OpenProcess(PROCESS_DUP_HANDLE, FALSE, pid)` 向客户端复制只读共享内存句柄；对提权（`TokenElevationTypeFull`）应用该调用会被系统拒绝并返回通道不可用，提权应用内的 TSF 自动回退到本地 DirectWrite 候选窗（见 [WebView 皮肤设计](windows-webview-skin-design.md)）。
 - Sandboxie 安全模式匿名 token 例外独立保留于管理入口，与 UAC 互不扩大。
 - Core 保持普通权限运行，沿用现有 TSF category 与编辑/UI 路径。既有 DACL、隔离策略和消息权限仍是管理入口的必要边界。
 

@@ -8,6 +8,17 @@ namespace fcitx {
 Tsf::Tsf() {
     DllAddRef();
     pipe_.setLogger(&win32::diagnostic::tsfLogger());
+    candidates_.setCallbacks({
+        [this](uint32_t index) { onCandidatePopupSelect(index); },
+        [this](bool next) { onCandidatePopupPage(next); },
+    });
+    layeredCandidates_.setCallbacks({
+        [this](uint32_t index) { onCandidatePopupSelect(index); },
+        [this](bool next) { onCandidatePopupPage(next); },
+        [this](ipc::CandidateHoverTarget target, uint32_t index) {
+            onCandidatePopupHover(target, index);
+        },
+    });
 }
 
 Tsf::~Tsf() {

@@ -1142,7 +1142,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
             response.payload = error.take();
         };
         if (!reader.u64(generation) || !reader.u8(action) ||
-            action > static_cast<uint8_t>(ipc::CandidateAction::Abort) ||
+            action > static_cast<uint8_t>(ipc::CandidateAction::PageNext) ||
             !reader.u32(index) || reader.remaining() || !context.hasFocus() ||
             !generation || generation != identity.candidateGeneration ||
             !list) {
@@ -1152,6 +1152,20 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         if (action == static_cast<uint8_t>(ipc::CandidateAction::Abort)) {
             context.reset();
             context.takeCommit();
+        } else if (action ==
+                   static_cast<uint8_t>(ipc::CandidateAction::PagePrev)) {
+            if (const auto pages = list->toPageable();
+                pages && pages->hasPrev()) {
+                pages->prev();
+                context.updateUserInterface(UserInterfaceComponent::InputPanel);
+            }
+        } else if (action ==
+                   static_cast<uint8_t>(ipc::CandidateAction::PageNext)) {
+            if (const auto pages = list->toPageable();
+                pages && pages->hasNext()) {
+                pages->next();
+                context.updateUserInterface(UserInterfaceComponent::InputPanel);
+            }
         } else if (index >= identity.candidates.size() ||
                    list->candidate(index).isPlaceHolder()) {
             reject("invalid candidate index");
@@ -1170,6 +1184,50 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         }
         response.type = MessageType::KeyReply;
         response.payload = ipc::encodeKeyReply(snapshot(context, false));
+        break;
+    }
+    case MessageType::HoverCandidate: {
+        uint64_t generation = 0;
+        uint8_t rawTarget = 0;
+        uint32_t index = 0;
+        uint32_t hoverSerial = 0;
+        if (!reader.u64(generation) || !reader.u8(rawTarget) ||
+            !reader.u32(index) || !reader.u32(hoverSerial) ||
+            reader.remaining()) {
+            response.type = MessageType::Error;
+            writer.string("invalid hover candidate payload");
+            response.payload = writer.take();
+            break;
+        }
+        const auto target = static_cast<ipc::CandidateHoverTarget>(rawTarget);
+        if (!ipc::validCandidateHoverTarget(target) ||
+            (target == ipc::CandidateHoverTarget::Candidate &&
+             index >= ipc::kMaxCandidates)) {
+            response.type = MessageType::Error;
+            writer.string("invalid hover candidate target");
+            response.payload = writer.take();
+            break;
+        }
+        auto &context = *contexts_.at(request.contextId);
+        if (context.hasFocus() && focusedContext_ == context.id()) {
+            auto identity = context.candidateSnapshot();
+            settings_.decorate(&context, identity);
+            identity.settingsRevision = settingsEpoch_;
+            context.updateCandidateIdentity(identity);
+            const bool validTarget =
+                target != ipc::CandidateHoverTarget::Candidate ||
+                index < identity.candidates.size();
+            if (generation && generation == identity.candidateGeneration &&
+                validTarget) {
+                if (const auto owner = owners_.find(context.id());
+                    owner != owners_.end()) {
+                    render_.publishCandidateHover(owner->second, context.id(),
+                                                  generation, target, index,
+                                                  hoverSerial);
+                }
+            }
+        }
+        response.type = MessageType::Ack;
         break;
     }
     case MessageType::SetMode: {

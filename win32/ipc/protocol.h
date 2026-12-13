@@ -11,7 +11,7 @@
 namespace fcitx::win32::ipc {
 
 constexpr uint32_t kMagic = 0x46574358;
-constexpr uint16_t kVersion = 18;
+constexpr uint16_t kVersion = 19;
 constexpr uint32_t kMaxPayloadSize = 1024 * 1024;
 constexpr size_t kHeaderSize = 28;
 
@@ -65,11 +65,28 @@ enum class MessageType : uint16_t {
     SkinsReply = 47,
     AttachRenderChannel = 48,
     RenderChannelReply = 49,
+    HoverCandidate = 50,
 };
 
-enum class CandidateAction : uint8_t { Select, Finalize, Abort };
+enum class CandidateAction : uint8_t {
+    Select = 0,
+    Finalize = 1,
+    Abort = 2,
+    PagePrev = 3,
+    PageNext = 4,
+};
+enum class CandidateHoverTarget : uint8_t {
+    None = 0,
+    Candidate = 1,
+    PrevPage = 2,
+    NextPage = 3,
+};
 enum class CandidateLayout : uint8_t { Vertical, Horizontal };
 enum class CandidateRenderMode : uint8_t { DirectWrite = 0, WebView = 1 };
+
+constexpr bool validCandidateHoverTarget(CandidateHoverTarget target) {
+    return target <= CandidateHoverTarget::NextPage;
+}
 
 constexpr bool validCandidateLayout(CandidateLayout layout) {
     return layout <= CandidateLayout::Horizontal;

@@ -268,6 +268,8 @@ bool Tsf::trackCandidateVisual(const PipeClient::KeyReply &reply) {
         expectedRenderRevision_ = reply.revision;
         renderVisualPresented_ = false;
         renderPresentedDpi_ = 0;
+        renderPresentedHoverSerial_ = 0;
+        pendingHover_.reset();
         return true;
     }
     return false;
@@ -279,6 +281,8 @@ void Tsf::resetRenderVisualState() {
     expectedRenderRevision_ = 0;
     renderVisualPresented_ = false;
     renderPresentedDpi_ = 0;
+    renderPresentedHoverSerial_ = 0;
+    pendingHover_.reset();
 }
 
 uint32_t Tsf::currentContextDpi() const {
@@ -348,6 +352,8 @@ void Tsf::detachRenderChannel() {
     renderBudget_.cancelPending();
     renderVisualPresented_ = false;
     renderPresentedDpi_ = 0;
+    renderPresentedHoverSerial_ = 0;
+    pendingHover_.reset();
     if (renderWait_) {
         UnregisterWaitEx(renderWait_, INVALID_HANDLE_VALUE);
         renderWait_ = nullptr;
@@ -421,6 +427,7 @@ bool Tsf::tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
     const auto stats = renderBudget_.completeFrame(GetTickCount64());
     renderVisualPresented_ = true;
     renderPresentedDpi_ = renderMeta_.dpi;
+    renderPresentedHoverSerial_ = renderMeta_.hoverSerial;
     if (win32::diagnostic::tsfLogger().enabled()) {
         win32::diagnostic::tsfLogger().event(
             win32::diagnostic::Level::Debug, "render_frame_present",
@@ -442,6 +449,30 @@ bool Tsf::tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
     }
     if (candidateElement_)
         candidateElement_->setVisible(layeredCandidates_.visible());
+    return true;
+}
+
+bool Tsf::tryPresentWebViewHoverFrame(const PipeClient::KeyReply &reply,
+                                      HWND owner, RECT logicalAnchor,
+                                      uint32_t targetDpi) {
+    if (!renderReader_.valid() || !remoteContextId_)
+        return false;
+    const uint64_t minRevision =
+        expectedRenderRevision_ ? expectedRenderRevision_ : reply.revision;
+    if (!renderReader_.readMatching(remoteContextId_, reply.candidateGeneration,
+                                    renderMeta_, renderPixels_, minRevision)) {
+        return false;
+    }
+    if (renderMeta_.dpi != targetDpi ||
+        renderMeta_.skinRevision != reply.skinRevision ||
+        renderMeta_.hoverSerial == renderPresentedHoverSerial_) {
+        return false;
+    }
+    if (!layeredCandidates_.show(renderMeta_, renderPixels_.data(), owner,
+                                 logicalAnchor)) {
+        return false;
+    }
+    renderPresentedHoverSerial_ = renderMeta_.hoverSerial;
     return true;
 }
 
@@ -546,6 +577,8 @@ void Tsf::onRenderFrameReady() {
         lastCandidateOwner_, lastCandidateAnchor_);
     if (renderVisualPresented_ && renderPresentedDpi_ == targetDpi &&
         layeredCandidates_.visible()) {
+        tryPresentWebViewHoverFrame(displayedCandidates_, lastCandidateOwner_,
+                                    lastCandidateAnchor_, targetDpi);
         return;
     }
     tryPresentWebViewFrame(displayedCandidates_, lastCandidateOwner_,
@@ -728,8 +761,90 @@ void Tsf::processCandidateActions() {
                 queued.generation == operation.generation &&
                 queued.candidateGeneration == operation.candidateGeneration)
                 queued.candidateGeneration = reply.candidateGeneration;
+    } else if ((operation.action == ipc::CandidateAction::PagePrev ||
+                operation.action == ipc::CandidateAction::PageNext) &&
+               !reply.candidates.empty() && reply.candidateGeneration) {
+        for (auto &queued : candidateActions_)
+            if (queued.context == operation.context &&
+                queued.generation == operation.generation &&
+                queued.candidateGeneration == operation.candidateGeneration &&
+                (queued.action == ipc::CandidateAction::PagePrev ||
+                 queued.action == ipc::CandidateAction::PageNext))
+                queued.candidateGeneration = reply.candidateGeneration;
     }
     submitSnapshot(std::move(reply), false);
+}
+
+void Tsf::onCandidatePopupSelect(uint32_t index) {
+    if (!displayedCandidates_.candidateGeneration ||
+        index >= displayedCandidates_.candidates.size()) {
+        return;
+    }
+    queueCandidateAction(ipc::CandidateAction::Finalize,
+                         displayedCandidates_.candidateGeneration, index);
+}
+
+void Tsf::onCandidatePopupPage(bool next) {
+    if (!displayedCandidates_.candidateGeneration)
+        return;
+    if (next ? !displayedCandidates_.hasNext : !displayedCandidates_.hasPrev)
+        return;
+    queueCandidateAction(next ? ipc::CandidateAction::PageNext
+                              : ipc::CandidateAction::PagePrev,
+                         displayedCandidates_.candidateGeneration, 0);
+}
+
+void Tsf::onCandidatePopupHover(ipc::CandidateHoverTarget target,
+                                uint32_t index) {
+    if (!messageWindow_ || !foreground_ ||
+        !contextAllowsInput(textEditSinkContext_) || !remoteContextId_ ||
+        !displayedCandidates_.candidateGeneration ||
+        displayedCandidates_.activeRenderMode !=
+            win32::ipc::CandidateRenderMode::WebView ||
+        renderBudget_.sessionFallback()) {
+        return;
+    }
+    if (target == ipc::CandidateHoverTarget::Candidate &&
+        index >= displayedCandidates_.candidates.size()) {
+        return;
+    }
+    uint32_t serial = ++nextHoverSerial_;
+    if (serial == 0)
+        serial = ++nextHoverSerial_;
+    pendingHover_ = CandidateHoverOperation{
+        textEditSinkContext_,
+        generation_,
+        remoteContextId_,
+        displayedCandidates_.candidateGeneration,
+        target,
+        index,
+        serial,
+    };
+    if (!hoverUpdatePosted_) {
+        hoverUpdatePosted_ =
+            PostMessageW(messageWindow_, kCandidateHoverMessage, 0, 0) != FALSE;
+    }
+}
+
+void Tsf::processCandidateHover() {
+    hoverUpdatePosted_ = false;
+    if (!pendingHover_)
+        return;
+    const auto operation = *pendingHover_;
+    pendingHover_.reset();
+    if (operation.context != textEditSinkContext_ ||
+        operation.generation != generation_ ||
+        operation.remoteContext != remoteContextId_ || !foreground_ ||
+        operation.candidateGeneration !=
+            displayedCandidates_.candidateGeneration ||
+        displayedCandidates_.activeRenderMode !=
+            win32::ipc::CandidateRenderMode::WebView ||
+        renderBudget_.sessionFallback() || !pipe_.connected()) {
+        return;
+    }
+    pipe_.hoverCandidate(operation.remoteContext, operation.candidateGeneration,
+                         operation.target, operation.index,
+                         operation.hoverSerial);
 }
 
 void Tsf::updateCandidates(TfEditCookie cookie, ITfContext *context,

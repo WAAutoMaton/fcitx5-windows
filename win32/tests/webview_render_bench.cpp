@@ -464,6 +464,22 @@ int wmain(int argc, wchar_t **argv) {
         }
 
         verifyPremultipliedPixels(meta, pixels);
+        assert(meta.candidateRectCount == candSet.size());
+        for (size_t i = 0; i < candSet.size(); ++i) {
+            const auto &r = meta.candidateRects[i];
+            assert(!r.empty() && r.left >= 0 && r.top >= 0 &&
+                   static_cast<uint32_t>(r.right) <= meta.widthPx &&
+                   static_cast<uint32_t>(r.bottom) <= meta.heightPx);
+        }
+        assert((meta.hitFlags & ipc::kRenderHitNextEnabled) != 0 &&
+               !meta.nextPageRect.empty());
+        assert((meta.hitFlags & ipc::kRenderHitPrevEnabled) == 0);
+        if (std::string_view(sc.skinId) == "win11-fluent") {
+            assert((meta.hitFlags & ipc::kRenderHitHoverSupported) != 0);
+        } else if (std::string_view(sc.skinId) == "macos-default" ||
+                   std::string_view(sc.skinId) == "black-gold") {
+            assert((meta.hitFlags & ipc::kRenderHitHoverSupported) == 0);
+        }
         const fs::path pngPath =
             outputDir / (std::string("sample_") + sc.name + ".png");
         assert(saveBgraPng(pngPath, pixels.data(), meta.widthPx, meta.heightPx,
@@ -536,6 +552,86 @@ int wmain(int argc, wchar_t **argv) {
     std::printf("[Bench] 12-keystroke burst coalesced to latest frame in %.2f ms\n",
                 burstSettleMs);
     assert(burstSettleMs < 80.0);
+
+    // Hover highlight end-to-end check on win11-fluent (HoverBehavior=Add).
+    ++skinRev;
+    configureSkin(skinRev, "win11-fluent");
+    double hoverBaseRenderMs = 0, hoverBaseE2eMs = 0;
+    renderOnce(144, ipc::CandidateLayout::Vertical, fiveCands, 0,
+               hoverBaseRenderMs, hoverBaseE2eMs);
+    assert((meta.hitFlags & ipc::kRenderHitHoverSupported) != 0);
+    assert(meta.candidateRectCount == fiveCands.size());
+    const auto baseMeta = meta;
+    const auto basePixels = pixels;
+    const auto targetRect = baseMeta.candidateRects[2];
+    assert(!targetRect.empty());
+
+    auto countChangedPixelsInRect =
+        [](const ipc::RenderedFrameMetadata &aMeta,
+           const std::vector<uint8_t> &aPx,
+           const ipc::RenderedFrameMetadata &bMeta,
+           const std::vector<uint8_t> &bPx,
+           const ipc::RenderHitRect &rect) -> size_t {
+        if (aMeta.widthPx != bMeta.widthPx || aMeta.heightPx != bMeta.heightPx)
+            return 0;
+        size_t changed = 0;
+        for (int32_t y = rect.top; y < rect.bottom; ++y) {
+            for (int32_t x = rect.left; x < rect.right; ++x) {
+                const size_t off =
+                    (static_cast<size_t>(y) * aMeta.widthPx +
+                     static_cast<size_t>(x)) *
+                    4U;
+                if (std::memcmp(&aPx[off], &bPx[off], 4) != 0)
+                    ++changed;
+            }
+        }
+        return changed;
+    };
+
+    ResetEvent(reader.eventHandle());
+    ipc::RendererHoverCandidateMsg hoverOn{
+        kClientId, kContextId, candGen, ipc::CandidateHoverTarget::Candidate, 2,
+        1};
+    assert(ipc::writeFrame(
+        pipe,
+        ipc::makeRendererFrame(ipc::RendererMessageType::HoverCandidate,
+                               ipc::encodeRendererHoverCandidate(hoverOn)),
+        2000));
+    for (;;) {
+        assert(WaitForSingleObject(reader.eventHandle(), 5000) ==
+               WAIT_OBJECT_0);
+        if (reader.readMatching(kContextId, candGen, meta, pixels, revision) &&
+            meta.hoverSerial == 1) {
+            break;
+        }
+    }
+    const size_t hoveredDiff =
+        countChangedPixelsInRect(baseMeta, basePixels, meta, pixels, targetRect);
+    std::printf("[Bench] win11-fluent hover highlight changed %zu pixels in candidate #2\n",
+                hoveredDiff);
+    assert(hoveredDiff > 50);
+
+    ResetEvent(reader.eventHandle());
+    ipc::RendererHoverCandidateMsg hoverOff{
+        kClientId, kContextId, candGen, ipc::CandidateHoverTarget::None, 0, 2};
+    assert(ipc::writeFrame(
+        pipe,
+        ipc::makeRendererFrame(ipc::RendererMessageType::HoverCandidate,
+                               ipc::encodeRendererHoverCandidate(hoverOff)),
+        2000));
+    for (;;) {
+        assert(WaitForSingleObject(reader.eventHandle(), 5000) ==
+               WAIT_OBJECT_0);
+        if (reader.readMatching(kContextId, candGen, meta, pixels, revision) &&
+            meta.hoverSerial == 2) {
+            break;
+        }
+    }
+    const size_t clearedDiff =
+        countChangedPixelsInRect(baseMeta, basePixels, meta, pixels, targetRect);
+    std::printf("[Bench] win11-fluent hover clear diff from base = %zu pixels\n",
+                clearedDiff);
+    assert(clearedDiff == 0);
 
     reportJson << "  ],\n  \"burst12SettleMs\": " << burstSettleMs << "\n}\n";
     reportJson.close();

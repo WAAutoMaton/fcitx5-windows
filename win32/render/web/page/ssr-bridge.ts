@@ -1,4 +1,7 @@
 import { initPanel } from './index'
+import { moveHighlight } from './panel'
+import { hoverables, scrollArea } from './selector'
+import { getHoverBehavior, getPagingButtonsStyle } from './ux'
 
 interface RenderPayload {
   genLow: number
@@ -12,6 +15,21 @@ interface RenderPayload {
   hasPrev: boolean
   hasNext: boolean
   candidates: Array<{ text: string, label: string, comment: string }>
+}
+
+interface LastRenderGeometry {
+  genLow: number
+  genHigh: number
+  skinRev: number
+  dpi: number
+  cropX: number
+  cropY: number
+  cropW: number
+  cropH: number
+  insetL: number
+  insetT: number
+  insetR: number
+  insetB: number
 }
 
 function crc16Ccitt(bytes: Uint8Array, length: number): number {
@@ -63,14 +81,18 @@ function computeShadowExtents(element: Element) {
 }
 
 function setupWindowsSsr() {
-  const postToHost = (...args: unknown[]) => {
+  const postJsonToHost = (payload: unknown) => {
     try {
       const wv = (window as unknown as { chrome?: { webview?: { postMessage: (msg: string) => void } } }).chrome?.webview
-      wv?.postMessage(JSON.stringify(args))
+      wv?.postMessage(JSON.stringify(payload))
     }
     catch {
       // Ignore outside WebView2 host
     }
+  }
+
+  const postToHost = (...args: unknown[]) => {
+    postJsonToHost(args)
   }
 
   window.fcitx = postToHost as unknown as FCITX
@@ -109,9 +131,39 @@ function setupWindowsSsr() {
 
   let lastTheme: -1 | 0 | 1 | 2 = -1
   let lastAccent: string | number | null | undefined
+  let lastRender: LastRenderGeometry | null = null
 
   function clearBeacon() {
     ctx.clearRect(0, 0, 48, 4)
+  }
+
+  function clampInt(value: number, min: number, max: number): number {
+    return Math.max(min, Math.min(max, value))
+  }
+
+  function measureRelativeRect(
+    el: Element | null,
+    scale: number,
+    cropX: number,
+    cropY: number,
+    cropW: number,
+    cropH: number,
+  ): [number, number, number, number] {
+    if (!el)
+      return [0, 0, 0, 0]
+    const style = window.getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden')
+      return [0, 0, 0, 0]
+    const r = el.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0)
+      return [0, 0, 0, 0]
+    const left = clampInt(Math.round(r.left * scale) - cropX, 0, cropW)
+    const top = clampInt(Math.round(r.top * scale) - cropY, 0, cropH)
+    const right = clampInt(Math.round(r.right * scale) - cropX, 0, cropW)
+    const bottom = clampInt(Math.round(r.bottom * scale) - cropY, 0, cropH)
+    if (right <= left || bottom <= top)
+      return [0, 0, 0, 0]
+    return [left, top, right, bottom]
   }
 
   function writeBeacon(
@@ -127,6 +179,7 @@ function setupWindowsSsr() {
     insetR: number,
     insetB: number,
     dpi: number,
+    flags: number,
   ) {
     const b = new Uint8Array(36)
     b[0] = 0x46
@@ -163,7 +216,7 @@ function setupWindowsSsr() {
     b[27] = (uB >>> 8) & 0xFF
     b[28] = dpi & 0xFF
     b[29] = (dpi >>> 8) & 0xFF
-    b[30] = 1
+    b[30] = flags & 0xFF
     const crc = crc16Ccitt(b, 31)
     b[31] = crc & 0xFF
     b[32] = (crc >>> 8) & 0xFF
@@ -181,11 +234,13 @@ function setupWindowsSsr() {
   }
 
   ;(window as unknown as Record<string, unknown>).fcitxSsrClear = () => {
+    lastRender = null
     window.fcitx.hidePanel()
     clearBeacon()
   }
 
   ;(window as unknown as Record<string, unknown>).fcitxSsrApplySkin = (styleJson: string, skinRev: number) => {
+    lastRender = null
     clearBeacon()
     window.fcitx.setStyle(styleJson)
     const link = document.getElementById('fcitx-user') as HTMLLinkElement | null
@@ -207,8 +262,81 @@ function setupWindowsSsr() {
     }
   }
 
+  ;(window as unknown as Record<string, unknown>).fcitxSsrSetHover = (
+    targetKind: number,
+    targetIndex: number,
+    hoverSerial: number,
+  ) => {
+    if (!lastRender)
+      return
+
+    for (const hovered of scrollArea.querySelectorAll('.fcitx-ssr-hover')) {
+      hovered.classList.remove('fcitx-ssr-hover')
+    }
+
+    let targetEl: Element | null = null
+    if (targetKind === 1) {
+      const candidates = scrollArea.querySelectorAll('.fcitx-candidate')
+      if (targetIndex >= 0 && targetIndex < candidates.length) {
+        targetEl = candidates[targetIndex]
+      }
+    }
+    else if (targetKind === 2) {
+      const prevEl = scrollArea.querySelector('.fcitx-prev')
+      if (prevEl && prevEl.querySelector('.fcitx-hoverable-inner')) {
+        targetEl = prevEl
+      }
+    }
+    else if (targetKind === 3) {
+      const nextEl = scrollArea.querySelector('.fcitx-next')
+      if (nextEl && nextEl.querySelector('.fcitx-hoverable-inner')) {
+        targetEl = nextEl
+      }
+    }
+
+    const behavior = getHoverBehavior()
+    if (behavior === 'Move') {
+      const lastHighlighted = scrollArea.querySelector('.fcitx-highlighted')
+      if (targetEl) {
+        hoverables.classList.add('fcitx-mousemoved')
+        moveHighlight(lastHighlighted, targetEl)
+      }
+      else {
+        hoverables.classList.remove('fcitx-mousemoved')
+        const originalHighlighted = scrollArea.querySelector('.fcitx-highlighted-original')
+        moveHighlight(lastHighlighted, originalHighlighted)
+      }
+    }
+    else if (behavior === 'Add') {
+      if (targetEl) {
+        hoverables.classList.add('fcitx-mousemoved')
+        targetEl.classList.add('fcitx-ssr-hover')
+      }
+      else {
+        hoverables.classList.remove('fcitx-mousemoved')
+      }
+    }
+
+    writeBeacon(
+      lastRender.genLow,
+      lastRender.genHigh,
+      lastRender.skinRev,
+      lastRender.cropX,
+      lastRender.cropY,
+      lastRender.cropW,
+      lastRender.cropH,
+      lastRender.insetL,
+      lastRender.insetT,
+      lastRender.insetR,
+      lastRender.insetB,
+      lastRender.dpi,
+      hoverSerial & 0xFF,
+    )
+  }
+
   ;(window as unknown as Record<string, unknown>).fcitxSsrRender = (p: RenderPayload) => {
     if (!p.candidates || p.candidates.length === 0) {
+      lastRender = null
       window.fcitx.hidePanel()
       clearBeacon()
       return
@@ -230,7 +358,7 @@ function setupWindowsSsr() {
       actions: [],
       spaceBetweenComment: true,
     }))
-    const pageable = p.hasPrev || p.hasNext
+    const pageable = (p.hasPrev || p.hasNext) && getPagingButtonsStyle() !== 'None'
     window.fcitx.setCandidates(
       cands,
       p.selected,
@@ -270,10 +398,51 @@ function setupWindowsSsr() {
     const insetR = cropRight - pRightPx
     const insetB = cropBottom - pBottomPx
 
+    const candRects: Array<[number, number, number, number]> = []
+    for (const el of scrollArea.querySelectorAll('.fcitx-candidate')) {
+      candRects.push(measureRelativeRect(el, scale, cropX, cropY, cropW, cropH))
+    }
+    const prevEl = scrollArea.querySelector('.fcitx-prev')
+    const nextEl = scrollArea.querySelector('.fcitx-next')
+    const prevRect = measureRelativeRect(prevEl, scale, cropX, cropY, cropW, cropH)
+    const nextRect = measureRelativeRect(nextEl, scale, cropX, cropY, cropW, cropH)
+    const prevEnabled = !!(prevEl && prevEl.querySelector('.fcitx-hoverable-inner') && prevRect[2] > prevRect[0] && prevRect[3] > prevRect[1])
+    const nextEnabled = !!(nextEl && nextEl.querySelector('.fcitx-hoverable-inner') && nextRect[2] > nextRect[0] && nextRect[3] > nextRect[1])
+    const hoverSupported = getHoverBehavior() !== 'None'
+
+    lastRender = {
+      genLow: p.genLow >>> 0,
+      genHigh: p.genHigh >>> 0,
+      skinRev: p.skinRev >>> 0,
+      dpi: p.dpi,
+      cropX,
+      cropY,
+      cropW,
+      cropH,
+      insetL,
+      insetT,
+      insetR,
+      insetB,
+    }
+
+    postJsonToHost({
+      type: 'frameLayout',
+      genLow: lastRender.genLow,
+      genHigh: lastRender.genHigh,
+      skinRev: lastRender.skinRev,
+      dpi: lastRender.dpi,
+      hoverSupported,
+      prevEnabled,
+      nextEnabled,
+      prev: prevRect,
+      next: nextRect,
+      candidates: candRects,
+    })
+
     writeBeacon(
-      p.genLow >>> 0,
-      p.genHigh >>> 0,
-      p.skinRev >>> 0,
+      lastRender.genLow,
+      lastRender.genHigh,
+      lastRender.skinRev,
       cropX,
       cropY,
       cropW,
@@ -283,6 +452,7 @@ function setupWindowsSsr() {
       insetR,
       insetB,
       p.dpi,
+      0,
     )
   }
 

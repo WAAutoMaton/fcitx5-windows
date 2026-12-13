@@ -83,6 +83,7 @@ void Tsf::clearRemoteContext() {
     ++generation_;
     edits_.clear();
     candidateActions_.clear();
+    pendingHover_.reset();
     editRequested_ = false;
     composition_ = nullptr;
     displayedPreedit_.clear();

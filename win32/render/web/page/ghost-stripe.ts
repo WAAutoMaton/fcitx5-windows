@@ -78,13 +78,13 @@ export function fixGhostStripe() {
     if (firstClipPath) {
       innerHTML += `.fcitx-candidate-first.fcitx-highlighted .fcitx-candidate-background { clip-path: ${firstClipPath}; }\n`
       if (hoverBehavior === 'Add') {
-        innerHTML += `.fcitx-candidate-first:hover .fcitx-candidate-background { clip-path: ${firstClipPath}; }\n`
+        innerHTML += `.fcitx-candidate-first:is(:hover, .fcitx-ssr-hover) .fcitx-candidate-background { clip-path: ${firstClipPath}; }\n`
       }
     }
     if (lastClipPath) {
       innerHTML += `.fcitx-candidate-last.fcitx-highlighted .fcitx-candidate-background { clip-path: ${lastClipPath}; }\n`
       if (hoverBehavior === 'Add') {
-        innerHTML += `.fcitx-candidate-last:hover .fcitx-candidate-background { clip-path: ${lastClipPath}; }\n`
+        innerHTML += `.fcitx-candidate-last:is(:hover, .fcitx-ssr-hover) .fcitx-candidate-background { clip-path: ${lastClipPath}; }\n`
       }
     }
     style.innerHTML = innerHTML

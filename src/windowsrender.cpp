@@ -147,6 +147,7 @@ void WindowsRenderCoordinator::applySettings(ipc::CandidateRenderMode mode,
         loadedSkinId_.clear();
         rendererError_.clear();
         lastPublishedVisual_.reset();
+        latestCandidateHover_.reset();
         if (disconnectRendererEvent_)
             SetEvent(disconnectRendererEvent_);
         sendCv_.notify_all();
@@ -160,6 +161,7 @@ void WindowsRenderCoordinator::applySettings(ipc::CandidateRenderMode mode,
         if (explicitTrigger || modeChanged || skinChanged || loggingChanged) {
             configDirty_ = true;
             lastPublishedVisual_.reset();
+            latestCandidateHover_.reset();
             sendCv_.notify_all();
         }
     } else {
@@ -250,6 +252,9 @@ void WindowsRenderCoordinator::detachClient(uint64_t clientId) {
     }
     if (lastPublishedVisual_ && lastPublishedVisual_->clientId == clientId) {
         lastPublishedVisual_.reset();
+    }
+    if (latestCandidateHover_ && latestCandidateHover_->clientId == clientId) {
+        latestCandidateHover_.reset();
     }
     if (hadSection && rendererConnected_) {
         controlQueue_.push_back(ipc::makeRendererFrame(
@@ -437,6 +442,7 @@ void WindowsRenderCoordinator::publishCandidateUpdate(
     msg.candidates = reply.candidates;
     latestCandidateUpdate_ = std::move(msg);
     latestCandidateClear_.reset();
+    latestCandidateHover_.reset();
     sendCv_.notify_all();
 }
 
@@ -447,6 +453,10 @@ void WindowsRenderCoordinator::publishCandidateClear(uint64_t clientId,
         lastPublishedVisual_->contextId == contextId) {
         lastPublishedVisual_.reset();
     }
+    if (latestCandidateHover_ && latestCandidateHover_->clientId == clientId &&
+        latestCandidateHover_->contextId == contextId) {
+        latestCandidateHover_.reset();
+    }
     if (!rendererConnected_)
         return;
     if (latestCandidateUpdate_ &&
@@ -455,6 +465,21 @@ void WindowsRenderCoordinator::publishCandidateClear(uint64_t clientId,
         latestCandidateUpdate_.reset();
     }
     latestCandidateClear_ = ipc::RendererClearCandidatesMsg{clientId, contextId};
+    sendCv_.notify_all();
+}
+
+void WindowsRenderCoordinator::publishCandidateHover(
+    uint64_t clientId, uint64_t contextId, uint64_t candidateGeneration,
+    ipc::CandidateHoverTarget target, uint32_t index, uint32_t hoverSerial) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (configuredMode_ != ipc::CandidateRenderMode::WebView ||
+        !rendererConnected_ || !rendererWebViewReady_)
+        return;
+    const auto it = clients_.find(clientId);
+    if (it == clients_.end() || !it->second.section || !it->second.event)
+        return;
+    latestCandidateHover_ = ipc::RendererHoverCandidateMsg{
+        clientId, contextId, candidateGeneration, target, index, hoverSerial};
     sendCv_.notify_all();
 }
 
@@ -623,7 +648,8 @@ void WindowsRenderCoordinator::handleRendererSession(HANDLE pipe,
                                WAIT_OBJECT_0 ||
                            configDirty_ || !controlQueue_.empty() ||
                            latestCandidateClear_.has_value() ||
-                           latestCandidateUpdate_.has_value();
+                           latestCandidateUpdate_.has_value() ||
+                           latestCandidateHover_.has_value();
                 });
                 if (stopping_ || sessionEnded.load(std::memory_order_acquire) ||
                     WaitForSingleObject(disconnectRendererEvent_, 0) ==
@@ -659,6 +685,13 @@ void WindowsRenderCoordinator::handleRendererSession(HANDLE pipe,
                         ipc::encodeRendererUpdateCandidates(
                             *latestCandidateUpdate_)));
                     latestCandidateUpdate_.reset();
+                }
+                if (latestCandidateHover_) {
+                    batch.push_back(ipc::makeRendererFrame(
+                        ipc::RendererMessageType::HoverCandidate,
+                        ipc::encodeRendererHoverCandidate(
+                            *latestCandidateHover_)));
+                    latestCandidateHover_.reset();
                 }
             }
             for (const auto &frame : batch) {
@@ -713,6 +746,7 @@ void WindowsRenderCoordinator::handleRendererSession(HANDLE pipe,
     rendererPid_ = 0;
     loadedSkinId_.clear();
     lastPublishedVisual_.reset();
+    latestCandidateHover_.reset();
 }
 
 } // namespace fcitx::win32

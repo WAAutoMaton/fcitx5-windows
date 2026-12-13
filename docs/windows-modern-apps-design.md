@@ -2,7 +2,7 @@
 
 ## 当前状态与边界
 
-AppContainer 输入传输、TSF 候选 UIElement/Behavior、敏感 context 透传和可选登录启动均已接入，当前 IPC 为 **v17**。自动化覆盖真实 AppContainer token 和免注册 TSF context；已注册 TIP 派发、签名部署与真实 UWP 应用矩阵见文末验收表。
+AppContainer 输入传输、TSF 候选 UIElement/Behavior、敏感 context 透传和可选登录启动均已接入，当前 IPC 为 **v19**。自动化覆盖真实 AppContainer token 和免注册 TSF context；已注册 TIP 派发、签名部署与真实 UWP 应用矩阵见文末验收表。
 
 支持范围为 Windows 10 1809+ / Windows 11 x64 的普通文本输入（Terminal、Full Trust WinUI/XAML 和 AppContainer 按实际 token 分别验收）。x86 TSF 已有构建与桌面 probe，现代应用的真实 x86 派发、安全桌面、完整密码输入、触摸键盘专用布局、搜索集成、完整无障碍和 ARM64 TSF 尚待实现或验收。
 
@@ -21,7 +21,7 @@ AppContainer 输入传输、TSF 候选 UIElement/Behavior、敏感 context 透�
 | 低完整性桌面或未知环境 | 禁止本地服务操作；token 查询失败时拒绝连接 | 不提升权限 |
 | Sandboxie 与 AppContainer 叠加 | Refuse | 按键透传 |
 
-Core 与 Settings 启动前强制要求 `HostServices`，拒绝沙箱、AppContainer、低完整性和未知环境。HostOnly / 受限客户端通过 `GetGlobalSettings` 使用宿主解析后的 UI 语言（翻译资源仍来自安装树），不读取隔离视图用户配置或本地安装 marker。
+Core、Settings 与 `Fcitx5Renderer.exe` 启动前均强制要求 `HostServices`，拒绝沙箱、AppContainer、低完整性和未知环境。HostOnly / 受限客户端通过 `GetGlobalSettings` 使用宿主解析后的 UI 语言（翻译资源仍来自安装树），不读取隔离视图用户配置或本地安装 marker。
 
 TSF 保存 `ActivateEx` flags 并查询 `ITfThreadMgrEx::GetActiveFlags`。语言栏属于可选接口，缺失或 `AddItem` 失败不阻塞核心输入接口初始化；必需 sink 失败则回滚。secure、COM-less、WOW16 等环境直接透传按键。
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ### Endpoint 与身份校验
 
-- 桌面与 Sandboxie 使用 `\\.\pipe\fcitx5-windows-v2-<SID>-<session>`（`v2` 为历史命名，协议为 v17）；AppContainer 使用同名加 `-input`。两入口均采用 message mode、拒绝远程客户端、首实例保护、overlapped I/O 与有限超时取消，客户端使用 `SECURITY_IDENTIFICATION` SQOS。
+- 桌面与 Sandboxie 使用 `\\.\pipe\fcitx5-windows-v2-<SID>-<session>`（`v2` 为历史命名，协议为 v19）；AppContainer 使用同名加 `-input`。两入口均采用 message mode、拒绝远程客户端、首实例保护、overlapped I/O 与有限超时取消，客户端使用 `SECURITY_IDENTIFICATION` SQOS。
 - 普通桌面管理入口支持 UAC linked-token 身份兼容（见 [UAC 方案](windows-uac-ipc-design.md)）和 Sandboxie 安全模式匿名 token 兼容（见 [Sandboxie 进程策略](windows-sandboxie-design.md#进程策略)）；AppContainer `-input` 入口始终严格匹配同一登录身份。
 - `-input` 入口 DACL 授予当前用户完整权限、`ALL APPLICATION PACKAGES` 仅客户端权限（`0x100183`，不含 `FILE_CREATE_PIPE_INSTANCE`）并设置低完整性 `NW` label。服务端读取有界 Hello 后模拟对端 token 校验用户 SID、session、`AuthenticationId` 与 AppContainer 身份，随即解除模拟（解除失败不得复用该线程）。
 - **服务端反向认证（`AuthenticateServer`）**：因 AppContainer 无法直接打开宿主 token，已认证服务端复制仅含 `PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL` 的自身进程句柄给客户端；客户端核对内核 Pipe PID/session、句柄 PID、进程对象 owner 及安装树固定 `bin/Fcitx5.exe` 路径后再发送输入（依赖安装树写保护）。
@@ -51,10 +51,11 @@ Hello 与受限认证读取各有 2 秒上限，受限请求等待 Core 最多 2
 | --- | --- |
 | Hello、创建/销毁 context、focus、key、poll、reset | 允许（限本连接拥有的 context） |
 | 当前输入法选择/轮换、键盘开关 | 允许（不改用户有序列表） |
-| `CandidateAction`（选择/确认/取消） | 允许（校验焦点、稳定候选代次与索引） |
-| `GetGlobalSettings` | 只读 UI 语言、详细日志状态、全局快捷键与候选框布局 |
+| `CandidateAction`（选择/确认/取消/上一页/下一页） | 允许（校验焦点、稳定候选代次与索引） |
+| `AttachRenderChannel`、`HoverCandidate` | 允许（限本连接当前焦点；Core 仅复制 `FILE_MAP_READ` Section 句柄与 `SYNCHRONIZE` 事件句柄，失败自动回退本地 DirectWrite） |
+| `GetGlobalSettings` | 只读 UI 语言、详细日志状态、全局快捷键、候选框布局、渲染模式与皮肤 ID |
 | `OpenSettings` | 固定宿主命令，全局限流 |
-| 配置写入、词库查询、`GetPlugins`、`GetStatusMenu`/`ActivateStatusMenu`、打开用户目录、重启/停止服务 | 拒绝 |
+| 配置写入、词库查询、`GetPlugins`、`GetSkins`、`GetStatusMenu`/`ActivateStatusMenu`、打开用户目录、重启/停止服务 | 拒绝 |
 
 既有管理入口若遇到 AppContainer token 同样套用受限策略；受限回复自动剥离图标路径。按键测试回调仅观察状态，超时请求不重放，迟到回复拒绝写入新焦点。
 
@@ -104,13 +105,13 @@ AppContainer 与 Sandboxie 要求宿主 Core 已运行。安装器提供默认�
 | `win32/ipc/clientenvironment.h`、`isolationpolicy.h`、`pipeidentity.h` | 环境检测、策略映射、双向身份与 `-input` ACL |
 | `src/windowsfrontend.*`、`win32/ipc/protocol.h` | 多入口生命周期、配额、白名单与主线程候选动作 |
 | `TextInputProcessorEx.cpp`、`contextpolicy.cpp`、`ThreadMgrEventSink.cpp` | 激活、可选语言栏、敏感 context 与代次清理 |
-| `candidateuielement.*`、`EditSession.cpp`、`candidatewindow.*` | 不可变快照、显示协商、动作队列与位置/数据解耦 |
+| `candidateuielement.*`、`EditSession.cpp`、`candidatewindow.*`、`layeredcandidatewindow.*` | 不可变快照、显示协商、动作队列、DirectWrite/WebView 上屏与位置/数据解耦 |
 | `langbaritem.*`、`auxiliaryuielement.h`、`servicecontrol.cpp`、`pollstate.cpp` | 菜单/UI 权限、HostOnly 与重连 |
 | `win32/setup/startup.h`、`src/main.cpp`、`installer/fcitx5.iss` | 可选登录启动、手动停止与安装路径归属 |
 
 自动化验证入口（命令见 [build.md](build.md#modern-app-acceptance)）：
 
-- CTest：`test_isolationpolicy`、`test_pipeidentity`、`test_candidateuielement`、`test_candidate_tsf`、`test_register`、`test_register_other`、`test_startup`。
+- CTest：`test_isolationpolicy`、`test_pipeidentity`、`test_candidateuielement`、`test_candidate_tsf`、`test_candidate_layered`、`test_register`、`test_register_other`、`test_startup`。
 - `appcontainer_probe <profile/PFN>`：真实 x64 受限 token、全局与 `LOCAL\` 命名对比、双向身份、message mode、超时与取消。
 - `scripts/test-modern-apps.ps1`：使用 `FCITX5_UI_TEST` 构建与隔离配置运行 `modern_input_probe`（真实受限引擎、候选动作、免注册 TSF 与桌面 probe）。
 - `ENABLE_UWP_FIXTURE=ON`：构建未签名的原生 UWP `TextBox`/`RichEditBox`/`PasswordBox` 验收夹具。

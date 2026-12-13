@@ -17,9 +17,13 @@ deduplicated dual-mode skins from `themes/fcitx5-theme-collection`).
 
 The ARM64 package uses an x86 Inno Setup bootstrapper (run by Windows on Arm's
 x86 emulation), restricted to Windows 11 ARM64 (build 22000+) and configured
-for 64-bit install mode. Its Core, TSF, Renderer, Settings, helpers and
-installed runtime payloads are ARM64; Microsoft prerequisite installers are
-signed bootstrappers (the VC++ ARM64 redistributable uses an x86 bootstrapper).
+for 64-bit install mode. Its Core, Renderer, Settings, helpers and plugins are
+native ARM64; `tsf/fcitx5-arm64.dll` is built as an **ARM64X** hybrid PE
+(serving both native ARM64 and Prism-emulated x64 processes), and
+`tsf/x86/fcitx5-x86.dll` serves 32-bit x86 (WOW64) processes sharing the same
+ARM64 Core. Microsoft prerequisite installers are signed and SHA256-pinned
+(the VC++ ARM64 redistributable uses an x86 bootstrapper, while Windows App
+Runtime ARM64 uses a native ARM64 installer).
 See [Install in the README](../README.md#install) and
 [installer implementation](windows-installer-design.md).
 
@@ -32,11 +36,11 @@ tools and runtimes are already installed):
 | --- | --- |
 | Shared tools | CMake 3.27+, Git and PowerShell |
 | Core / input methods (x64) | MSYS2 `clang64` Clang, Ninja, pkgconf, ECM, dlfcn, libuv, gettext, Boost headers/iostreams and zstd; pinned libime/`fcitx5-chinese-addons` data supplies Pinyin, Shuangpin and base table methods |
-| Native ARM64 Core / TSF | MSYS2 `clangarm64` toolchain and matching ARM64 packages; Visual Studio ARM64 C++ toolchain for Setup/Settings components |
+| Core / input methods (ARM64) | MSYS2 `clangarm64` toolchain and matching ARM64 packages (`mingw-w64-clang-aarch64-*`) |
 | Full plugin edition | Git LFS; Python 3 for Mozc data embedding; matching `clang64` (`mingw-w64-clang-x86_64-*`) or `clangarm64` (`mingw-w64-clang-aarch64-*`) `librime`, `librime-data`, `glib2`, `db`, `libgee` and `json-glib` |
-| TSF | Standalone LLVM (`clang`, `clang++`, `llvm-rc`; LLVM 22+ required with MSVC 14.52+, CI pins `22.1.8`), Windows SDK, x64/x86 MSVC tools and ATL, ImageMagick (`magick`) |
-| Settings | Visual Studio MSVC x64 tools, MSBuild, NuGet and Windows SDK 10.0.22000.0+ |
-| Settings runtime | x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` and Visual C++ runtime for the current user |
+| TSF | Standalone LLVM (`clang`, `clang++`, `llvm-rc`; LLVM 22+ required with MSVC 14.52+, CI pins `22.1.8` for both `win64` and `woa64`), Windows SDK, ImageMagick (`magick`); MSVC x64/x86 tools + ATL (`VC.Tools.x86.x64`, `VC.ATLMFC`) for x64/x86, plus `VC.Tools.ARM64`, `VC.Tools.ARM64EC` and `VC.ATL.ARM64` for ARM64X |
+| Settings | Visual Studio MSVC x64/ARM64 tools, MSBuild, NuGet and Windows SDK 10.0.22000.0+ |
+| Settings runtime | Matching x64 or ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` and Visual C++ runtime for the current user |
 | UI localization | Boost 1.92 portable headers, gettext tools; CMake downloads the SHA256-pinned Boost.Locale 1.92 source archive |
 
 Default tool locations are `C:/msys64` and `C:/Program Files/LLVM`, with
@@ -48,11 +52,15 @@ Toolchain and CRT separation:
 
 - **Core** uses the MSYS2 Windows GNU runtime; Boost/iostreams and zstd must
   match `clang64`.
-- **TSF (`win32`)** uses standalone LLVM + Windows SDK/ATL with static MSVC CRT
-  (`/MT`, `/MTd` for Debug) across the TIP, i18n/Boost.Locale libraries, Setup
-  Helper, Upgrade Helper and test hosts. Deployment audits both normal and
-  delayed PE imports via `llvm-readobj` and rejects dynamic MSVC/UCRT
-  dependencies (even with `-SkipTests`).
+- **TSF & Renderer (`win32`)** uses standalone LLVM + Windows SDK/ATL with
+  static MSVC CRT (`/MT`, `/MTd` for Debug) across the TIP, i18n/Boost.Locale
+  libraries, `Fcitx5Renderer.exe` (x64 and ARM64, statically linking
+  `WebView2LoaderStatic.lib` from the pinned WebView2 SDK), Setup Helper,
+  Upgrade Helper and test hosts. For ARM64, `fcitx5-arm64.dll` is linked as an
+  ARM64X PE combining native ARM64 and ARM64EC slices. Deployment audits both
+  normal and delayed PE imports via `llvm-readobj` (plus ARM64X load-config and
+  COM exports) and rejects dynamic MSVC/UCRT dependencies (even with
+  `-SkipTests`).
 - **Settings (`win32/settings`)** builds its own MSVC i18n library with dynamic
   CRT.
 - **Boost.Locale**: Each toolchain compiles the message/encoding components
@@ -71,10 +79,11 @@ Run from the repository root:
 ```
 
 The script initializes pinned submodules, applies Windows patches, builds AMD64
-Release Core/libime/`fcitx5-chinese-addons`, x64/x86 TSF DLLs, setup/upgrade
-helpers and WinUI Settings, stages the runtime under `build/all/prefix`, runs
-the default TSF CTest suites and copies the runtime to `dist/pinyin`. Re-running
-performs incremental builds.
+Release Core/libime/`fcitx5-chinese-addons`, x64/x86 TSF DLLs, the x64 WebView2
+renderer (`Fcitx5Renderer.exe`), setup/upgrade helpers and WinUI Settings,
+stages the runtime under `build/all/prefix`, runs the default TSF CTest suites
+and copies the runtime (including the 3 built-in WebView skins under
+`share/fcitx5/skins/`) to `dist/pinyin`. Re-running performs incremental builds.
 
 | Option | Default / Behavior |
 | --- | --- |
@@ -214,9 +223,9 @@ verifies deduplication, digest matching, license staging and `-WhatIf`.
 
 ## Status Menus
 
-IPC v17 carries the focused context's Fcitx `StatusArea` / `Action/Menu` tree.
-Desktop popups and system `ITfMenu` share frozen views; AppContainer input pipes
-reject menu queries and actions.
+IPC v19 carries the focused context's Fcitx `StatusArea` / `Action/Menu` tree
+(introduced in v14). Desktop popups and system `ITfMenu` share frozen views;
+AppContainer input pipes reject menu queries and actions.
 
 To run isolated status-menu integration tests, build Core and TSF/probes with
 `-DCMAKE_CXX_FLAGS=-DFCITX5_UI_TEST` in separate test trees, stage Pinyin and
@@ -240,10 +249,11 @@ and `test_langbar`.
 ## Developer Logging
 
 Open **Global Settings > Developer options** to toggle detailed logging (applies
-immediately in Core/Settings; TSF syncs on the next Core reply). All global
-preferences—UI language, detailed logging, shortcuts and candidate layout—are
-stored in `conf/windows-ui.conf` v4 under one revision (v1–v3 migrate to v4 on
-the next save).
+immediately in Core/Settings/Renderer; TSF syncs on the next Core reply). All
+global preferences—UI language, detailed logging, shortcuts, candidate layout,
+candidate render mode (`webview` by default) and active skin (`win11-fluent` by
+default)—are stored in `conf/windows-ui.conf` v5 under one revision (v1–v4
+migrate to v5 on the next save).
 
 Log files live in `%LOCALAPPDATA%/Fcitx5/logs`:
 
@@ -305,8 +315,8 @@ and TSF's `ui_fixture` target, then run on an interactive desktop:
 
 `test-settings-keycapture.ps1` sends synthetic keyboard input to the recorder;
 `test-settings-shortcuts.ps1` validates global shortcut defaults, validation,
-persistence, v2→v4 migration and candidate layout switching. `test_keycapture`
-runs in default CTest without WinUI.
+persistence, migration to `windows-ui.conf` v5 and candidate layout switching.
+`test_keycapture` runs in default CTest without WinUI.
 
 ## Modern App Acceptance
 
@@ -350,15 +360,15 @@ architecture-specific validation and packaging in parallel jobs
 
 | Job | Responsibility |
 | --- | --- |
-| `build-x64` | Install pinned LLVM `22.1.8` and MSYS2 deps; build `base` with `-ModernApps -SkipTests`; copy and build all additional plugins for `full`; verify Wenzhounese, `table-extra` (Wubi98/Cangjie5/Jyutping Table) and Zhuyin commits plus Zhuyin model save/reload (`zhuyin_model_probe`); upload base/full runtimes, portable TSF tests/probes and standalone Settings |
-| `build-arm64` | Build native ARM64 Core, TSF, WinUI Settings and all additional plugins for `full`; run the ARM64 TSF CTest suite; verify bundled plugin commits and Zhuyin model save/reload; audit runtime/probe PE machine types; upload base/full ARM64 runtimes and integration probes |
-| `test-x64` | Download `base` runtime and portable tests; run `test-build-and-deploy.ps1`, `test-build-plugins.ps1`, `test-installer-registration.ps1`, icon MD5 check, `test-pinyin.ps1` (including CTest), `test-inputmethods.ps1`, `test-engine-localization.ps1` and `test-dictionaries.ps1` |
+| `build-x64` | Install pinned LLVM `22.1.8` and MSYS2 deps; build `base` with `-ModernApps -SkipTests`; copy and build all additional plugins (`build-plugins.ps1`) and deploy the 10 dual-mode themes (`deploy-themes.ps1`) for `full`; verify Wenzhounese, `table-extra` (Wubi98/Cangjie5/Jyutping Table), Zhuyin (plus `zhuyin_model_probe`), Mozc, SKK and Hangul commits; upload base/full runtimes, portable TSF tests/probes (including `Fcitx5Renderer.exe`) and standalone Settings |
+| `build-arm64` | Install pinned ARM64 LLVM `22.1.8` (`woa64`) and MSYS2 `CLANGARM64` deps; build native ARM64 Core, Renderer, WinUI Settings, helpers, **ARM64X** `fcitx5-arm64.dll` (ARM64 + ARM64EC), `x86` `fcitx5-x86.dll`, x64 ARM64X host probe, all `full` plugins and 10 dual-mode themes; run ARM64/x86 CTest suites; verify bundled plugin commits and `zhuyin_model_probe`; audit ARM64/ARM64X/x86 PE images via `deploy-tsf.ps1`; upload base/full ARM64 runtimes and integration probes |
+| `test-x64` | Download `base` runtime and portable tests; run `test-build-and-deploy.ps1`, `test-build-plugins.ps1`, `test-deploy-themes.ps1`, `test-installer-registration.ps1`, icon MD5 check, `test-pinyin.ps1` (including CTest), `test-inputmethods.ps1`, `test-engine-localization.ps1` and `test-dictionaries.ps1` |
 | `test-x86` | Install pinned LLVM `22.1.8`; build/test independent x86 TSF; run x86 Pinyin/TSF probes with concurrent x86/x64 Pipe clients (`-PeerTsfBuild`) and dual-arch deployment checks (`test-deploy-tsf.ps1`) |
-| `test-arm64` | Run native ARM64 Core/TSF integration on Windows 11 ARM; verify ARM64 PE images, Pinyin/TSF IPC, input-method persistence, localization and dictionary loading. No mixed-architecture clients or DLLs are tested |
-| `package-installer-x64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build installer; verify `table-extra` and Zhuyin manifests in `full` / absence in `base` |
-| `package-installer-arm64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); build an x86 Inno Setup bootstrapper with an ARM64-only payload and architecture-matched runtime dependencies; verify plugin manifests in `full` / absence in `base` |
+| `test-arm64` | Run ARM64 integration on Windows 11 ARM: verify ARM64X `fcitx5-arm64.dll` loads and activates in both native ARM64 and Prism x64 hosts, run `test-deploy-themes.ps1`, run Pinyin/TSF IPC with concurrent ARM64X + x86 Pipe clients (`-PeerTsfBuild`), and verify input-method persistence, localization and dictionary loading |
+| `package-installer-x64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build installer; verify `full` plugin (`table-extra`, Zhuyin, Mozc, SKK, Hangul) and 10-theme manifests in `full`, base 3-skin staging and deduplication/absence in `base` |
+| `package-installer-arm64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); verify SHA256, PE machine and Microsoft signatures for both `vc_redist.arm64.exe` and `WindowsAppRuntimeInstall-arm64.exe`; run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build an x86 Inno Setup bootstrapper with ARM64 Core + ARM64X/x86 TSF payload and verify complete `full`/`base` plugin and theme manifests |
 | `installer-smoke-x64` | Run silent machine-only install, modern TSF registration checks, uninstall and cleanup for both `base` and `full` no-runtime installers |
-| `installer-smoke-arm64` | On Windows 11 ARM, run the x86 bootstrapper under emulation for both `base` and `full` runtime installers; verify native ARM64 PE files, TSF registration, bundled runtime installation (`Fcitx5Settings.exe --runtime-check`) and uninstall |
+| `installer-smoke-arm64` | On Windows 11 ARM, run the x86 bootstrapper under emulation for both `base` and `full` runtime installers; verify ARM64/ARM64X/x86 PE files, bidirectional ARM64X + x86 TSF registration (`System32`/`SysWOW64`), bundled runtime installation (`Fcitx5Settings.exe --runtime-check`) and uninstall |
 | `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with four x64 installers and four ARM64 installers, plus their SHA256 files |
 
 `test-x64`, `test-x86` and `package-installer-x64` start in parallel as soon as
@@ -384,12 +394,12 @@ to select `ISCC.exe` explicitly):
 
 Bundled-runtime x64 builds require `vc_redist.x64.exe` and
 `WindowsAppRuntimeInstall-x64.exe`; ARM64 builds require `vc_redist.arm64.exe`
-and `WindowsAppRuntimeInstall-arm64.exe`. The pinned VC++ hashes and Microsoft
-publisher/version metadata are in `cmake/installer-lock.json`. The ARM64
-VC++ redistributable is an x86 Microsoft-signed bootstrapper that installs the
-ARM64 runtime; the Windows App Runtime installer is checked for its Microsoft
-Authenticode signature. The installed application PE files are checked as ARM64. `-Architecture arm64` selects the
-ARM64-only payload and x86 Inno Setup bootstrapper. `-PackageVersion` defaults
+and `WindowsAppRuntimeInstall-arm64.exe`. All four runtime installers are pinned
+by direct URL, SHA256, architecture and Microsoft publisher metadata in
+`cmake/installer-lock.json`. The ARM64 VC++ redistributable is an x86
+Microsoft-signed bootstrapper that installs the ARM64 runtime; the ARM64 Windows
+App Runtime installer is a native ARM64 PE. `-Architecture arm64` selects the
+ARM64 Core + ARM64X/x86 TSF payload and x86 Inno Setup bootstrapper. `-PackageVersion` defaults
 to `0.1.0.0`;
 `-PackageName` overrides the output basename. Each build outputs `.exe`,
 `.exe.sha256`, `.manifest.txt` and per-file runtime manifests under `metadata/`.
@@ -424,16 +434,18 @@ Keep the deployed runtime tree intact:
 ```text
 dist/pinyin/
   bin/Fcitx5.exe
+  render/Fcitx5Renderer.exe
   tsf/fcitx5-x86_64.dll
   tsf/x86/fcitx5-x86.dll
   settings/Fcitx5Settings.exe
   lib/
-  share/
+  share/            # includes share/fcitx5/skins/ and share/locale/
   plugins/          # full edition plugins
 ```
 
 TSF locates Core at the adjacent `bin/Fcitx5.exe`, and Core locates Settings at
-`settings/Fcitx5Settings.exe`; Core must stay in `bin/` for resource path
+`settings/Fcitx5Settings.exe` and the WebView2 renderer at
+`render/Fcitx5Renderer.exe`; Core must stay in `bin/` for resource path
 resolution. Rebuild and deploy all components together after an IPC protocol
 change.
 
@@ -469,11 +481,13 @@ Additional targeted integration scripts:
 - **Punctuation & Settings UI**:
   `./scripts/test-punctuation.ps1` (requires `FCITX5_UI_TEST` Core/TSF) and
   `./scripts/test-settings-punctuation.ps1`
-- **Plugin status UI**:
+- **Plugin & skin status UI**:
   `./scripts/test-settings-plugins.ps1 -SettingsExe <UiTest Settings> -FixtureExe <ui_fixture.exe>`
+  and
+  `./scripts/test-settings-skin.ps1 -SettingsExe <UiTest Settings> -FixtureExe <ui_fixture.exe>`
 - **Script regressions** (no registration or process termination):
   `./scripts/test-build-and-deploy.ps1`, `./scripts/test-build-plugins.ps1`,
-  `./win32/tests/test_scripts.ps1`
+  `./scripts/test-deploy-themes.ps1`, `./win32/tests/test_scripts.ps1`
 
 UI tests require an interactive desktop and installed Settings runtimes.
 See [probe coverage](pinyin.md#build-and-test-tsf) for default CTest details.
@@ -481,10 +495,17 @@ See [probe coverage](pinyin.md#build-and-test-tsf) for default CTest details.
 ### Default CTest Highlights and Old-Runtime Coexistence
 
 - `test_candidate` and `test_candidate_tsf` exercise production DirectWrite /
-  Direct2D rendering, software DC fallback and popup lifecycle without Core or
-  registration (see
+  Direct2D rendering, light/dark themes, mouse interaction, software DC fallback
+  and popup lifecycle without Core or registration (see
   [candidate rendering verification](windows-candidate-rendering.md#verification)).
-- Runtime import checks (`test_tsf_runtime_imports`, `test_tsf_runtime_audit`,
+- `test_renderframe`, `test_renderbeacon`, `test_skinloader` and
+  `test_candidate_layered` cover the WebView shared-memory frame pool, pixel
+  beacon, skin loader, layered-window presenter, mouse/hover hit-testing and
+  sliding-window fallback to DirectWrite (see
+  [WebView skin verification](windows-webview-skin-design.md#验证与基准测试)).
+- Runtime import checks (`test_tsf_runtime_imports`,
+  `test_Fcitx5SetupHelper_runtime_imports`, `test_Fcitx5Upgrade_runtime_imports`,
+  `test_Fcitx5Renderer_runtime_imports`, `test_tsf_runtime_audit`,
   `test_tsf_runtime_host`) audit normal and delayed PE imports via LLVM and
   verify loading/activating/unloading the TIP DLL three times.
 - Enabling `-DENABLE_PINYIN_INTEGRATION_TESTS=ON` registers three Core probes in
@@ -531,18 +552,21 @@ otherwise the script falls back to `tasklist /m` and accessible module lists.
 
 ## ARM64 Windows CI
 
-The CI workflow builds the native ARM64 Core, TSF frontend, WinUI Settings
-application and all bundled plugins on a GitHub-hosted Windows 11 ARM64 runner,
-using MSYS2 `CLANGARM64` and the Visual Studio ARM64 toolchain. It uploads
-separate `Fcitx5-runtime-base-arm64`, `Fcitx5-runtime-full-arm64` and
-`Fcitx5-tests-arm64` artifacts. The ARM64 test job covers only ARM64 Core +
-ARM64 TSF: no ARM64/x64 mixed IPC or DLL combinations are part of the supported
-matrix.
+The CI workflow builds the native ARM64 Core, Renderer, WinUI Settings, helpers,
+an **ARM64X** TSF DLL (`tsf/fcitx5-arm64.dll` combining ARM64 and ARM64EC
+slices), an x86 TSF DLL (`tsf/x86/fcitx5-x86.dll`), and all bundled plugins and
+themes on a GitHub-hosted Windows 11 ARM64 runner using pinned LLVM `22.1.8`
+(`woa64`), MSYS2 `CLANGARM64` and the Visual Studio ARM64/ARM64EC/x86
+toolchains. It uploads separate `Fcitx5-runtime-base-arm64`,
+`Fcitx5-runtime-full-arm64` and `Fcitx5-tests-arm64` artifacts. `test-arm64`
+verifies that `fcitx5-arm64.dll` loads and activates in both native ARM64 and
+Prism-emulated x64 host processes, and exercises concurrent ARM64X + x86 Pipe
+clients against the shared ARM64 Core.
 
 The workflow also builds ARM64 `base` and `full` installers (runtime and
 no-runtime) with an x86 Inno Setup bootstrapper restricted to Windows 11 ARM64
-and 64-bit install mode. All installed application binaries and runtime payloads
-are ARM64; Microsoft prerequisite installers may use an x86 bootstrapper. Native
-Windows 11 ARM smoke jobs run install, bundled runtime verification, TSF
-registration and uninstall for both `base` and `full`. The Nightly release
-includes all four ARM64 variants alongside the four x64 variants.
+and 64-bit install mode. Native Windows 11 ARM smoke jobs run install, bundled
+runtime verification (`Fcitx5Settings.exe --runtime-check`), bidirectional
+ARM64X + x86 TSF registration (`System32`/`SysWOW64`) and uninstall for both
+`base` and `full`. The Nightly release includes all four ARM64 variants
+alongside the four x64 variants.

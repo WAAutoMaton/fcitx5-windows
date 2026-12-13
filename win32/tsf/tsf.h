@@ -15,6 +15,7 @@
 #include <deque>
 #include <future>
 #include <msctf.h>
+#include <optional>
 #include <string>
 
 namespace fcitx {
@@ -99,6 +100,9 @@ class Tsf : public ITfTextInputProcessorEx,
                                     uint32_t targetDpi);
     bool tryPresentWebViewFrame(const PipeClient::KeyReply &reply, HWND owner,
                                 RECT logicalAnchor, uint32_t targetDpi);
+    bool tryPresentWebViewHoverFrame(const PipeClient::KeyReply &reply,
+                                     HWND owner, RECT logicalAnchor,
+                                     uint32_t targetDpi);
     void presentCandidatesForAnchor(const PipeClient::KeyReply &reply,
                                     HWND owner, RECT logicalAnchor);
     void onRenderFrameReady();
@@ -110,6 +114,11 @@ class Tsf : public ITfTextInputProcessorEx,
     HRESULT queueCandidateAction(ipc::CandidateAction action,
                                  uint64_t candidateGeneration, uint32_t index);
     void processCandidateActions();
+    void onCandidatePopupSelect(uint32_t index);
+    void onCandidatePopupPage(bool next);
+    void onCandidatePopupHover(ipc::CandidateHoverTarget target,
+                               uint32_t index);
+    void processCandidateHover();
     bool contextAllowsInput(ITfContext *context) const;
     bool refreshContextPolicy();
     bool scopeAllowsInputAtEdit(ITfContext *context, TfEditCookie cookie) const;
@@ -181,8 +190,21 @@ class Tsf : public ITfTextInputProcessorEx,
         ipc::CandidateAction action;
         uint32_t index;
     };
+    struct CandidateHoverOperation {
+        CComPtr<ITfContext> context;
+        uint64_t generation = 0;
+        uint64_t remoteContext = 0;
+        uint64_t candidateGeneration = 0;
+        ipc::CandidateHoverTarget target = ipc::CandidateHoverTarget::None;
+        uint32_t index = 0;
+        uint32_t hoverSerial = 0;
+    };
     std::deque<CandidateOperation> candidateActions_;
+    std::optional<CandidateHoverOperation> pendingHover_;
+    bool hoverUpdatePosted_ = false;
+    uint32_t nextHoverSerial_ = 0;
     static constexpr UINT kCandidateActionMessage = WM_APP + 12;
+    static constexpr UINT kCandidateHoverMessage = WM_APP + 16;
     TfClientId clientId_ = TF_CLIENTID_NULL;
     DWORD threadMgrEventSinkCookie_ = TF_INVALID_COOKIE;
     DWORD textEditSinkCookie_ = TF_INVALID_COOKIE;
@@ -240,6 +262,7 @@ class Tsf : public ITfTextInputProcessorEx,
     uint64_t expectedRenderRevision_ = 0;
     bool renderVisualPresented_ = false;
     uint32_t renderPresentedDpi_ = 0;
+    uint32_t renderPresentedHoverSerial_ = 0;
     static constexpr UINT kRenderFrameReadyMessage = WM_APP + 15;
     static constexpr UINT_PTR kRenderFallbackTimerId = 2;
     AboutWindow about_;

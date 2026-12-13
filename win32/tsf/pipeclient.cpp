@@ -256,6 +256,21 @@ bool PipeClient::candidateAction(uint64_t contextId,
            ipc::decodeKeyReply(response.payload, reply);
 }
 
+bool PipeClient::hoverCandidate(uint64_t contextId,
+                                uint64_t candidateGeneration,
+                                ipc::CandidateHoverTarget target,
+                                uint32_t index, uint32_t hoverSerial) {
+    ipc::Writer writer;
+    writer.u64(candidateGeneration);
+    writer.u8(static_cast<uint8_t>(target));
+    writer.u32(index);
+    writer.u32(hoverSerial);
+    ipc::Frame response;
+    return request(ipc::MessageType::HoverCandidate, contextId, writer.take(),
+                   response) &&
+           response.type == ipc::MessageType::Ack;
+}
+
 bool PipeClient::reset(uint64_t contextId, KeyReply &reply) {
     ipc::Frame response;
     return request(ipc::MessageType::Reset, contextId, {}, response) &&
