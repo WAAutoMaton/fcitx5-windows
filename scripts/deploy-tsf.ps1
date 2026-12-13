@@ -1,5 +1,10 @@
 [CmdletBinding()]
-param([string]$Prefix = '', [string]$TsfBuild = '', [string]$TsfX86Build = '')
+param(
+    [string]$Prefix = '',
+    [string]$TsfBuild = '',
+    [string]$TsfX86Build = '',
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -16,20 +21,24 @@ if (!(Test-Path -LiteralPath "$destination/bin/Fcitx5.exe")) {
 if (!$TsfX86Build -and (Test-Path -LiteralPath "$destination/tsf/x86/fcitx5-x86.dll")) {
     throw 'Updating a dual-architecture deployment requires -TsfX86Build.'
 }
-$dll = (Resolve-Path -LiteralPath "$TsfBuild/dll/fcitx5-x86_64.dll").Path
+$arch = $Architecture.ToLowerInvariant()
+$dllRelative = if ($arch -eq 'arm64') { 'tsf/fcitx5-arm64.dll' } else { 'tsf/fcitx5-x86_64.dll' }
+$dllName = Split-Path $dllRelative -Leaf
+$dllCheckArch = if ($arch -eq 'arm64') { 'arm64x' } else { 'x64' }
+$dll = (Resolve-Path -LiteralPath "$TsfBuild/dll/$dllName").Path
 $helper = (Resolve-Path -LiteralPath "$TsfBuild/setup/Fcitx5SetupHelper.exe").Path
 $upgrade = (Resolve-Path -LiteralPath "$TsfBuild/setup/Fcitx5Upgrade.exe").Path
 $renderer = (Resolve-Path -LiteralPath "$TsfBuild/render/Fcitx5Renderer.exe").Path
-& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $dll -Architecture x64
-& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $helper -Architecture x64
-& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $upgrade -Architecture x64
-& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $renderer -Architecture x64
+& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $dll -Architecture $dllCheckArch
+& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $helper -Architecture $arch
+& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $upgrade -Architecture $arch
+& "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $renderer -Architecture $arch
 if ($TsfX86Build) {
     $x86Dll = (Resolve-Path -LiteralPath "$TsfX86Build/dll/fcitx5-x86.dll").Path
     & "$root/win32/scripts/check-tsf-runtime.ps1" -DllPath $x86Dll -Architecture x86
 }
 $sources = [ordered]@{
-    'tsf/fcitx5-x86_64.dll' = $dll
+    $dllRelative = $dll
     'setup/Fcitx5SetupHelper.exe' = $helper
     'setup/Fcitx5Upgrade.exe' = $upgrade
     'render/Fcitx5Renderer.exe' = $renderer
@@ -43,7 +52,7 @@ $updates = @($sources.GetEnumerator() | ForEach-Object {
 })
 $opened = @(); $publishing = $false; $success = $false
 try {
-    # Keep every destination exclusive until both architectures are published.
+    # Keep every destination exclusive until all architectures are published.
     foreach ($update in $updates) {
         New-Item -ItemType Directory -Force (Split-Path $update.Path) | Out-Null
         $update.Existed = Test-Path -LiteralPath $update.Path
@@ -95,4 +104,4 @@ if (Test-Path -LiteralPath "$root/win32/skins") {
     New-Item -ItemType Directory -Force "$destination/share/fcitx5/skins" | Out-Null
     Copy-Item "$root/win32/skins/*.conf" -Destination "$destination/share/fcitx5/skins" -Force
 }
-Write-Output "Deployed $destination/tsf/fcitx5-x86_64.dll. Registration was not changed."
+Write-Output "Deployed $destination/$dllRelative. Registration was not changed."

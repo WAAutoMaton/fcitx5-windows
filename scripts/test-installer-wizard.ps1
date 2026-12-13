@@ -22,14 +22,22 @@ try {
     foreach ($enabled in @(1, 0)) {
         & $IsccPath "/DTestOutput=$temporary" "/DTestCode=$code" "/DRebootUpgrade=$enabled" "$root/installer/tests/wizard.iss" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Wizard test compilation failed ($LASTEXITCODE)." }
-        foreach ($managed in @($false, $true)) {
-            $prefix = Join-Path $temporary "install $enabled $managed"
+        foreach ($case in @(
+                @{ Name = 'fresh'; Managed = $false; State = '' },
+                @{ Name = 'managed'; Managed = $true; State = 'installed' },
+                @{ Name = 'pending'; Managed = $true; State = 'pending' },
+                @{ Name = 'maintenance'; Managed = $true; State = 'maintenance' },
+                @{ Name = 'missing-state'; Managed = $true; State = '' })) {
+            $prefix = Join-Path $temporary "install $enabled $($case.Name)"
             New-Item -ItemType Directory -Path "$prefix/setup" | Out-Null
-            if ($managed) {
+            if ($case.Managed) {
                 Set-Content -LiteralPath "$prefix/setup/managed-install" -Value 'FCITX5-MANAGED-1' -Encoding ascii
             }
-            $expected = [int]($enabled -eq 1 -and $managed)
-            $log = Join-Path $temporary "wizard-$enabled-$managed.log"
+            if ($case.State) {
+                Set-Content -LiteralPath "$prefix/setup/install-state" -Value "$($case.State)`n" -NoNewline -Encoding ascii
+            }
+            $expected = [int]($enabled -eq 1 -and $case.Managed -and $case.State -eq 'installed')
+            $log = Join-Path $temporary "wizard-$enabled-$($case.Name).log"
             $process = Start-Process -FilePath "$temporary/wizard-test-$enabled.exe" -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
                 '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
                 "/DIR=`"$prefix`"", "/LOG=`"$log`"", "/EXPECTUPGRADE=$expected"
@@ -39,7 +47,7 @@ try {
             if ($process.ExitCode -ne 1 -or $messages -notmatch 'FCITX5-WIZARD-TEST-PASSED' -or
                 $messages -match 'Runtime error|Internal error|Exception message') {
                 Write-Output $messages
-                throw "Wizard test failed (reboot-upgrade=$enabled, managed=$managed, exit=$($process.ExitCode)). See $log"
+                throw "Wizard test failed (reboot-upgrade=$enabled, case=$($case.Name), exit=$($process.ExitCode)). See $log"
             }
         }
     }

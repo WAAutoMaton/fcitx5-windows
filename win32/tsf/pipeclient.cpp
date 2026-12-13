@@ -8,6 +8,20 @@
 
 namespace fcitx {
 namespace {
+constexpr const char *clientArchitecture() {
+#if defined(_M_ARM64EC) || defined(__arm64ec__)
+    return "arm64ec";
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    return "arm64";
+#elif defined(_M_IX86) || defined(__i386__)
+    return "x86";
+#elif defined(_M_X64) || defined(__x86_64__)
+    return "x64";
+#else
+    return sizeof(void *) == 4 ? "x86" : "x64";
+#endif
+}
+
 struct ConnectionTrace {
     PipeClient &client;
     win32::diagnostic::Logger *logger;
@@ -17,7 +31,7 @@ struct ConnectionTrace {
     ~ConnectionTrace() {
         if (logger && logger->enabled())
             logger->event(win32::diagnostic::Level::Info, "pipe_connect",
-                          {{"client_arch", sizeof(void *) == 4 ? "x86" : "x64"},
+                          {{"client_arch", clientArchitecture()},
                            {"stage", client.connectionStage()},
                            {"error", client.connectionError()},
                            {"server_pid", client.serverProcessId()},

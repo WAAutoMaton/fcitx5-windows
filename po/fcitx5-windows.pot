@@ -883,7 +883,12 @@ msgctxt "settings"
 msgid "{0} log files, {1} bytes"
 msgstr ""
 
-#: win32/settings/main.cpp:123
+#: win32/settings/main.cpp:124
+msgctxt "settings"
+msgid "The Windows App SDK 1.8 ARM64 runtime is required."
+msgstr ""
+
+#: win32/settings/main.cpp:126
 msgctxt "settings"
 msgid "The Windows App SDK 1.8 x64 runtime is required."
 msgstr ""

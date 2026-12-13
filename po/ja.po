@@ -878,7 +878,12 @@ msgctxt "settings"
 msgid "{0} log files, {1} bytes"
 msgstr "ログファイル {0} 件、合計 {1} バイト"
 
-#: win32/settings/main.cpp:123
+#: win32/settings/main.cpp:124
+msgctxt "settings"
+msgid "The Windows App SDK 1.8 ARM64 runtime is required."
+msgstr "Windows App SDK 1.8 ARM64 ランタイムが必要です。"
+
+#: win32/settings/main.cpp:126
 msgctxt "settings"
 msgid "The Windows App SDK 1.8 x64 runtime is required."
 msgstr "Windows App SDK 1.8 x64 ランタイムが必要です。"

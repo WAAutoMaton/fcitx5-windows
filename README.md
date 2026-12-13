@@ -2,14 +2,16 @@
 
 [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
-An in-progress Windows port of Fcitx5 for AMD64. Core runs in a separate
-process, x64 and x86 TSF DLLs integrate with applications, and a WinUI 3
-settings app manages input methods and engine options.
+An in-progress Windows port of Fcitx5 for AMD64 and ARM64. Core runs in a
+separate process; x64 packages ship x64 and x86 TSF DLLs, while Windows on Arm
+packages ship an **ARM64X** TSF DLL (covering both native ARM64 and
+Prism-emulated x64 applications) plus an x86 TSF DLL for 32-bit applications. A
+WinUI 3 settings app manages input methods and engine options.
 
 The `base` edition provides Pinyin, Shuangpin and the `fcitx5-chinese-addons`
 table input methods; the `full` edition adds Hangul (Korean), Mozc (Japanese),
-Rime, SKK (Japanese), Wenzhounese, Zhuyin and `fcitx5-table-extra`. Unified x64
-installers are published by the CI and Nightly release workflow.
+Rime, SKK (Japanese), Wenzhounese, Zhuyin and `fcitx5-table-extra`. CI/Nightly
+publishes `base` and `full` installers for both x64 and ARM64.
 
 ## Features
 
@@ -70,9 +72,9 @@ installers are published by the CI and Nightly release workflow.
 ## Install
 
 The [Nightly release](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)
-publishes four x64 installers and their SHA256 checksums for Windows 10 version
-1809 (build 17763) or later. Both editions include Core, x64/x86 TSF DLLs and
-Settings:
+publishes four x64 installers and four ARM64 installers, with SHA256 checksums.
+The x64 installers target Windows 10 x64 version 1809 (build 17763) or later and
+include Core, x64/x86 TSF DLLs and Settings:
 
 - `base`: bundles `fcitx5-chinese-addons` and 3 built-in light/dark WebView
   skins (`macos-default`, `win11-fluent` and `black-gold`).
@@ -89,10 +91,26 @@ Each edition comes in two runtime variants:
   x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` to be installed
   beforehand for the current user.
 
-The installer deploys to Program Files, registers both x64 and x86 TSF DLLs
-sharing the x64 Core, configures the initiating user's input method and starts
-Core. Optional login startup is unchecked by default and respects manual
-service stops. See [installer details](docs/windows-installer-design.md).
+The ARM64 editions (`base` and `full`) target Windows 11 ARM64 build 22000 or
+later and are each available in two runtime variants:
+
+- `Fcitx5-<run>-<base|full>-arm64-setup.exe`: bundles ARM64 Visual C++ and
+  Windows App Runtime installers.
+- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`: requires the matching
+  ARM64 Visual C++ runtime and ARM64 Windows App SDK 1.8 Framework/DDLM >=
+  `8000.994.2142.0` to be installed beforehand for the current user.
+
+The ARM64 package's Inno Setup bootstrapper is an x86 executable that runs under
+Windows on Arm's x86 emulation. The installed Core, Renderer, Settings, helpers
+and plugins are native ARM64; `tsf/fcitx5-arm64.dll` is an **ARM64X** hybrid PE
+(serving both native ARM64 and Prism-emulated x64 apps) paired with
+`tsf/x86/fcitx5-x86.dll` for 32-bit x86 apps, all sharing the ARM64 Core.
+Microsoft prerequisite installers are SHA256-pinned and signed (the VC++ ARM64
+redistributable uses an x86 bootstrapper, while Windows App Runtime ARM64 uses a
+native ARM64 installer). The x64 packages retain their existing x64 Core with
+x64/x86 TSF frontends. Optional login startup is unchecked by default and
+respects manual service stops. See
+[installer details](docs/windows-installer-design.md).
 
 Upgrades stage the new version while keeping the current version usable, return
 `3010`, and finish after a Windows restart. See
@@ -106,10 +124,12 @@ scripts below are for development deployments only.
 
 ## Build and Deploy
 
-Prerequisites: CMake 3.27+, Git, MSYS2 `clang64` packages, standalone LLVM
+Prerequisites: CMake 3.27+, Git, MSYS2 `clang64` packages (x64) or
+`clangarm64` packages (native ARM64), standalone LLVM
 (22+ when using MSVC 14.52+), ImageMagick, and Visual Studio with C++ tools,
-Windows SDK, ATL, MSBuild and NuGet. Running Settings requires the Visual C++
-runtime and x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`. See
+Windows SDK, ATL, MSBuild and NuGet (plus ARM64/ARM64EC tools and ARM64 ATL for
+ARM64X builds). Running Settings requires the matching Visual C++ runtime and
+Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`. See
 [prerequisites](docs/build.md#prerequisites) for the full dependency list.
 
 From the repository root in Windows PowerShell, build and deploy the `base`

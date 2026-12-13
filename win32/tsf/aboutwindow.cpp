@@ -21,7 +21,9 @@ bool webLink(const wchar_t *url) {
 }
 
 const wchar_t *architecture() {
-#if defined(_M_ARM64) || defined(__aarch64__)
+#if defined(_M_ARM64EC) || defined(__arm64ec__)
+    return L"ARM64EC (ARM64X)";
+#elif defined(_M_ARM64) || defined(__aarch64__)
     return L"ARM64";
 #elif defined(_M_X64) || defined(__x86_64__)
     return L"x64 (AMD64)";

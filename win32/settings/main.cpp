@@ -120,7 +120,12 @@ static int runSettings() {
                    L"Framework / DDLM >= %ls\nHRESULT: 0x%08X",
                    translator
                        .wide("settings",
-                             "The Windows App SDK 1.8 x64 runtime is required.")
+#if defined(_M_ARM64) || defined(__aarch64__)
+                             "The Windows App SDK 1.8 ARM64 runtime is required."
+#else
+                             "The Windows App SDK 1.8 x64 runtime is required."
+#endif
+                             )
                        .c_str(),
                    WINDOWSAPPSDK_RUNTIME_VERSION_DOTQUADSTRING_W,
                    static_cast<unsigned>(initialized));

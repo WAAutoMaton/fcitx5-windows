@@ -155,18 +155,23 @@ configure_file("${CMAKE_SOURCE_DIR}/scripts/check-tsf-runtime.ps1"
     "${CMAKE_CURRENT_BINARY_DIR}/check-tsf-runtime.ps1" COPYONLY)
 configure_file("${CMAKE_SOURCE_DIR}/scripts/pe-machine.ps1"
     "${CMAKE_CURRENT_BINARY_DIR}/pe-machine.ps1" COPYONLY)
+if(TSF_DLL_IS_ARM64X)
+    set(tsf_runtime_arch arm64x)
+else()
+    set(tsf_runtime_arch ${TSF_ARCH})
+endif()
 add_test(NAME test_tsf_runtime_imports COMMAND powershell.exe -NoProfile
     -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_BINARY_DIR}/check-tsf-runtime.ps1"
-    -DllPath $<TARGET_FILE:${TSF_TARGET}> -Architecture ${TSF_ARCH})
+    -DllPath $<TARGET_FILE:${TSF_TARGET}> -Architecture ${tsf_runtime_arch})
 foreach(target Fcitx5SetupHelper Fcitx5Upgrade)
     add_test(NAME test_${target}_runtime_imports COMMAND powershell.exe -NoProfile
         -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_BINARY_DIR}/check-tsf-runtime.ps1"
-        -DllPath $<TARGET_FILE:${target}>)
+        -DllPath $<TARGET_FILE:${target}> -Architecture ${TSF_ARCH})
 endforeach()
 if(TARGET Fcitx5Renderer)
     add_test(NAME test_Fcitx5Renderer_runtime_imports COMMAND powershell.exe -NoProfile
         -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_BINARY_DIR}/check-tsf-runtime.ps1"
-        -DllPath $<TARGET_FILE:Fcitx5Renderer> -Architecture x64)
+        -DllPath $<TARGET_FILE:Fcitx5Renderer> -Architecture ${TSF_ARCH})
 endif()
 
 add_executable(test_tsf_runtime_host test_tsf_runtime_host.cpp ../dll/util.cpp)

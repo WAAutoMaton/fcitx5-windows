@@ -878,7 +878,12 @@ msgctxt "settings"
 msgid "{0} log files, {1} bytes"
 msgstr "로그 파일 {0}개, {1}바이트"
 
-#: win32/settings/main.cpp:123
+#: win32/settings/main.cpp:124
+msgctxt "settings"
+msgid "The Windows App SDK 1.8 ARM64 runtime is required."
+msgstr "Windows App SDK 1.8 ARM64 런타임이 필요합니다."
+
+#: win32/settings/main.cpp:126
 msgctxt "settings"
 msgid "The Windows App SDK 1.8 x64 runtime is required."
 msgstr "Windows App SDK 1.8 x64 런타임이 필요합니다."

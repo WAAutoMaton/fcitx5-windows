@@ -1,5 +1,11 @@
 include(FetchContent)
 
+if(TSF_ARCH STREQUAL "arm64")
+    set(_wv2_arch "arm64")
+else()
+    set(_wv2_arch "x64")
+endif()
+
 set(WEBVIEW2_SDK_DIR "" CACHE PATH "Microsoft.Web.WebView2 NuGet package root")
 if(NOT WEBVIEW2_SDK_DIR)
     set(_wv2_candidates
@@ -13,7 +19,7 @@ if(NOT WEBVIEW2_SDK_DIR)
     endif()
     foreach(_candidate ${_wv2_candidates})
         if(EXISTS "${_candidate}/build/native/include/WebView2.h" AND
-           EXISTS "${_candidate}/build/native/x64/WebView2LoaderStatic.lib")
+           EXISTS "${_candidate}/build/native/${_wv2_arch}/WebView2LoaderStatic.lib")
             file(TO_CMAKE_PATH "${_candidate}" WEBVIEW2_SDK_DIR)
             break()
         endif()
@@ -32,7 +38,7 @@ endif()
 
 add_library(webview2_static STATIC IMPORTED GLOBAL)
 set_target_properties(webview2_static PROPERTIES
-    IMPORTED_LOCATION "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2LoaderStatic.lib"
+    IMPORTED_LOCATION "${WEBVIEW2_SDK_DIR}/build/native/${_wv2_arch}/WebView2LoaderStatic.lib"
     INTERFACE_INCLUDE_DIRECTORIES "${WEBVIEW2_SDK_DIR}/build/native/include")
 
 if(EXISTS "${WEBVIEW2_SDK_DIR}/LICENSE.txt")

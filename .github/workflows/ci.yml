@@ -349,6 +349,436 @@ jobs:
             build/pinyin-test/*.log
             build/cross-arch-*/*.err
 
+  build-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    steps:
+      - name: Disable CRLF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install pinned ARM64 LLVM for TSF
+        shell: pwsh
+        run: |
+          # Pin LLVM 22.1.8 (woa64) to match the x64/x86 CI toolchain and avoid runner drift.
+          $version = '22.1.8'
+          $archive = Join-Path $env:RUNNER_TEMP "LLVM-$version-woa64.exe"
+          $llvmRoot = Join-Path $env:RUNNER_TEMP "llvm-$version-woa64"
+          $sha256 = '76f44ef1ba6eeb5a65904e9500f042f588fade49952778ce48f0374daa934396'
+          curl.exe --fail --location --retry 3 --connect-timeout 30 --max-time 300 `
+            --silent --show-error --output $archive `
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-woa64.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 LLVM download failed.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'ARM64 LLVM installer checksum mismatch.'
+          }
+          7z.exe x -y "-o$llvmRoot" $archive 'bin/*' 'lib/clang/*'
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 LLVM extraction failed.' }
+          . ./win32/scripts/pe-machine.ps1
+          Assert-PeMachine "$llvmRoot/bin/clang++.exe" arm64
+          & "$llvmRoot/bin/clang++.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 LLVM compiler check failed.' }
+          "FCITX5_CI_LLVM_ROOT=$llvmRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Set up native MSYS2 CLANGARM64
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-clang-aarch64-clang
+            mingw-w64-clang-aarch64-cmake
+            mingw-w64-clang-aarch64-ninja
+            mingw-w64-clang-aarch64-pkgconf
+            mingw-w64-clang-aarch64-gettext-tools
+            mingw-w64-clang-aarch64-extra-cmake-modules
+            mingw-w64-clang-aarch64-dlfcn
+            mingw-w64-clang-aarch64-libuv
+            mingw-w64-clang-aarch64-boost
+            mingw-w64-clang-aarch64-zstd
+            mingw-w64-clang-aarch64-glib2
+            mingw-w64-clang-aarch64-libgee
+            mingw-w64-clang-aarch64-json-glib
+            mingw-w64-clang-aarch64-db
+            mingw-w64-clang-aarch64-librime
+            mingw-w64-clang-aarch64-librime-data
+            mingw-w64-clang-aarch64-python
+            mingw-w64-clang-aarch64-imagemagick
+            mingw-w64-clang-aarch64-librsvg
+
+      - name: Add ARM64 MSYS2 tools to PATH
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          if (!(Test-Path "$env:MSYS2_LOCATION/clangarm64/bin/clang++.exe")) {
+            throw 'MSYS2 CLANGARM64 compiler was not installed.'
+          }
+          "$env:MSYS2_LOCATION/clangarm64/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "MSYS2_ROOT=$env:MSYS2_LOCATION" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify native ARM64 SVG tooling
+        shell: pwsh
+        run: |
+          $magick = Join-Path $env:MSYS2_ROOT 'clangarm64/bin/magick.exe'
+          $rsvg = Join-Path $env:MSYS2_ROOT 'clangarm64/bin/rsvg-convert.exe'
+          foreach ($tool in @($magick, $rsvg)) {
+            if (!(Test-Path -LiteralPath $tool -PathType Leaf)) {
+              throw "Required native ARM64 SVG tool is missing: $tool"
+            }
+          }
+          . ./win32/scripts/pe-machine.ps1
+          Assert-PeMachine $magick arm64
+          Assert-PeMachine $rsvg arm64
+          Write-Host "ImageMagick: $magick"
+          Write-Host "librsvg: $rsvg"
+          $icon = Join-Path $env:RUNNER_TEMP 'fcitx5-penguin-arm64.ico'
+          & $magick -background none "$PWD/win32/assets/penguin.svg" $icon
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $icon -PathType Leaf)) {
+            throw 'ImageMagick could not convert the TSF SVG icon using the native ARM64 librsvg delegate.'
+          }
+          Remove-Item -LiteralPath $icon -Force
+
+      - name: Read locked Pinyin, Mozc, and SKK data metadata
+        id: arm64-data-lock
+        shell: pwsh
+        run: |
+          $lock = Get-Content cmake/pinyin-lock.json -Raw | ConvertFrom-Json
+          $mozcKey = if ($lock.mozcData.PSObject.Properties['sha256'] -and $lock.mozcData.sha256) {
+            $lock.mozcData.sha256.ToLowerInvariant()
+          } else {
+            $lock.repositories.'fcitx5-mozc'
+          }
+          "prebuilt_file=$($lock.prebuiltData.file)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "prebuilt_sha256=$($lock.prebuiltData.sha256.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "mozc_file=$($lock.mozcData.file)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "mozc_key=$mozcKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "skk_file=$($lock.skkJisyo.file)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "skk_sha256=$($lock.skkJisyo.sha256.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Cache ARM64 Pinyin data
+        uses: actions/cache@v6
+        with:
+          path: build/pinyin-data/${{ steps.arm64-data-lock.outputs.prebuilt_file }}
+          key: pinyin-prebuilt-data-arm64-${{ steps.arm64-data-lock.outputs.prebuilt_sha256 }}
+
+      - name: Cache ARM64 Mozc data
+        uses: actions/cache@v6
+        with:
+          path: build/mozc-data/${{ steps.arm64-data-lock.outputs.mozc_file }}
+          key: mozc-data-${{ steps.arm64-data-lock.outputs.mozc_key }}
+
+      - name: Cache ARM64 SKK dictionary
+        uses: actions/cache@v6
+        with:
+          path: build/skk-data/${{ steps.arm64-data-lock.outputs.skk_file }}
+          key: skk-jisyo-${{ steps.arm64-data-lock.outputs.skk_sha256 }}
+
+      - name: Build native ARM64 Pinyin Core
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          ./scripts/build-pinyin.ps1 -Architecture ARM64 -MSYS2Root $env:MSYS2_ROOT `
+            -Prefix ./dist/ci-arm64 -BuildRoot ./build/ci-arm64/core `
+            -DataMode Prebuilt -Jobs 4
+
+      - name: Build ARM64X TSF (ARM64 + ARM64EC)
+        shell: pwsh
+        run: |
+          ./scripts/build-tsf.ps1 -Architecture arm64 -BuildRoot ./build/ci-arm64/tsf `
+            -LLVMRoot $env:FCITX5_CI_LLVM_ROOT -BoostHeaders "$env:MSYS2_ROOT/clangarm64/include" `
+            -ModernApps -Jobs 4
+
+      - name: Build x86 TSF frontend for ARM64 package
+        shell: pwsh
+        run: |
+          ./scripts/build-tsf.ps1 -Architecture x86 -BuildRoot ./build/ci-arm64/tsf-x86 `
+            -LLVMRoot $env:FCITX5_CI_LLVM_ROOT `
+            -BoostSource ./build/ci-arm64/tsf-ec/_deps/native_boost-src `
+            -BoostHeaders "$env:MSYS2_ROOT/clangarm64/include" `
+            -ModernApps -Jobs 4
+
+      - name: Build native ARM64 WinUI Settings
+        shell: pwsh
+        run: |
+          ./scripts/build-settings.ps1 -Architecture ARM64 `
+            -Prefix ./dist/ci-arm64 -BuildRoot ./build/ci-arm64/settings `
+            -BoostSource ./build/ci-arm64/tsf-ec/_deps/native_boost-src `
+            -BoostHeaders "$env:MSYS2_ROOT/clangarm64/include"
+
+      - name: Build x64 host probe for ARM64X Prism validation
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'VS x64 tools and ATL are required to build the x64 ARM64X host probe.' }
+          $hostArch = if (@(Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostarm64/x64/link.exe" -ErrorAction SilentlyContinue).Count -gt 0) { 'arm64' } else { 'amd64' }
+          $vars = & cmd.exe /d /c "`"$vs/Common7/Tools/VsDevCmd.bat`" -arch=amd64 -host_arch=$hostArch >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw 'VS x64 environment initialization failed.' }
+          $before = @{}
+          Get-ChildItem Env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          try {
+            foreach ($line in $vars) {
+              if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') }
+            }
+            $outDir = 'build/ci-arm64/test-bundle/x64-host'
+            New-Item -ItemType Directory -Force $outDir | Out-Null
+            & "$env:FCITX5_CI_LLVM_ROOT/bin/clang++.exe" --target=x86_64-pc-windows-msvc -std=c++20 -O2 `
+              -fms-runtime-lib=static -DNOMINMAX -DWIN32_LEAN_AND_MEAN `
+              win32/tests/test_tsf_runtime_host.cpp win32/dll/util.cpp `
+              -lole32 -loleaut32 -luuid -luser32 -o "$outDir/test_tsf_runtime_host.exe"
+            if ($LASTEXITCODE -ne 0) { throw 'x64 ARM64X host probe build failed.' }
+            . ./win32/scripts/pe-machine.ps1
+            Assert-PeMachine "$outDir/test_tsf_runtime_host.exe" x64
+          } finally {
+            foreach ($variable in @(Get-ChildItem Env:)) {
+              if (!$before.ContainsKey($variable.Name)) { [Environment]::SetEnvironmentVariable($variable.Name, $null, 'Process') }
+            }
+            foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name], 'Process') }
+          }
+
+      - name: Stage dual-architecture TSF (ARM64X + x86), Renderer, and helpers and verify PEs
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:FCITX5_CI_LLVM_ROOT/bin;$env:PATH"
+          ./scripts/deploy-tsf.ps1 -Architecture arm64 -Prefix ./dist/ci-arm64 `
+            -TsfBuild ./build/ci-arm64/tsf -TsfX86Build ./build/ci-arm64/tsf-x86
+          . ./win32/scripts/pe-machine.ps1
+          Assert-PeMachine dist/ci-arm64/tsf/fcitx5-arm64.dll arm64x
+          Assert-PeMachine dist/ci-arm64/tsf/x86/fcitx5-x86.dll x86
+          $x86Full = [IO.Path]::GetFullPath('dist/ci-arm64/tsf/x86/fcitx5-x86.dll')
+          $images = Get-ChildItem dist/ci-arm64 -Recurse -File |
+            Where-Object Extension -in '.dll', '.exe'
+          if (!$images.Count) { throw 'No ARM64 runtime images were produced.' }
+          foreach ($image in $images) {
+            if ($image.FullName -ieq $x86Full) {
+              Assert-PeMachine $image.FullName x86
+            } else {
+              Assert-PeMachine $image.FullName arm64
+            }
+          }
+          $testBundle = 'build/ci-arm64/test-bundle'
+          New-Item -ItemType Directory -Force "$testBundle/tests", "$testBundle/dll", "$testBundle/render",
+            "$testBundle/x86-peer/tests", "$testBundle/x86-peer/dll" | Out-Null
+          $testImages = @(Get-ChildItem build/ci-arm64/tsf/tests -File |
+            Where-Object Extension -in '.exe', '.dll')
+          foreach ($name in @('ipc_probe.exe', 'tsf_probe.exe', 'settings_probe.exe',
+              'inputmethods_probe.exe', 'dictionaries_probe.exe', 'test_tsf_runtime_host.exe', 'test_skinloader.exe')) {
+            if (!(Test-Path -LiteralPath "build/ci-arm64/tsf/tests/$name" -PathType Leaf)) {
+              throw "Required ARM64 integration probe is missing: $name"
+            }
+          }
+          foreach ($image in $testImages) {
+            Assert-PeMachine $image.FullName arm64
+            Copy-Item -LiteralPath $image.FullName -Destination "$testBundle/tests/"
+          }
+          Copy-Item build/ci-arm64/tsf/dll/fcitx5-arm64.dll "$testBundle/dll/"
+          Copy-Item build/ci-arm64/tsf/render/Fcitx5Renderer.exe "$testBundle/render/"
+          foreach ($name in @('ipc_probe.exe', 'tsf_probe.exe', 'test_tsf_runtime_host.exe')) {
+            $src = "build/ci-arm64/tsf-x86/tests/$name"
+            Assert-PeMachine $src x86
+            Copy-Item -LiteralPath $src -Destination "$testBundle/x86-peer/tests/"
+          }
+          Assert-PeMachine build/ci-arm64/tsf-x86/dll/fcitx5-x86.dll x86
+          Copy-Item build/ci-arm64/tsf-x86/dll/fcitx5-x86.dll "$testBundle/x86-peer/dll/"
+
+      - name: Build full ARM64 runtime with every plugin and full-edition themes
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath dist/ci-arm64 -Destination dist/ci-arm64-full -Recurse
+          ./scripts/build-plugins.ps1 -Architecture ARM64 -MSYS2Root $env:MSYS2_ROOT `
+            -CorePrefix ./dist/ci-arm64 -Prefix ./dist/ci-arm64-full `
+            -BuildRoot ./build/ci-arm64/plugins -Jobs 4
+          ./scripts/deploy-themes.ps1 -Prefix ./dist/ci-arm64-full
+          . ./win32/scripts/pe-machine.ps1
+          Assert-PeMachine dist/ci-arm64-full/tsf/fcitx5-arm64.dll arm64x
+          $x86Full = [IO.Path]::GetFullPath('dist/ci-arm64-full/tsf/x86/fcitx5-x86.dll')
+          $fullImages = Get-ChildItem dist/ci-arm64-full -Recurse -File |
+            Where-Object Extension -in '.dll', '.exe'
+          if (!$fullImages.Count) { throw 'No full ARM64 runtime images were produced.' }
+          foreach ($image in $fullImages) {
+            if ($image.FullName -ieq $x86Full) {
+              Assert-PeMachine $image.FullName x86
+            } else {
+              Assert-PeMachine $image.FullName arm64
+            }
+          }
+
+      - name: Verify bundled ARM64 plugin discovery and commits
+        shell: pwsh
+        run: |
+          $sdk = (Resolve-Path dist/ci-arm64).Path.Replace('\', '/')
+          $msys2 = $env:MSYS2_ROOT.Replace('\', '/')
+          $env:MSYS2_ROOT = $msys2
+          $env:MSYSTEM_PREFIX = "$msys2/clangarm64"
+          cmake -S tools/addon-probe -B build/ci-arm64/addon-probe -G Ninja `
+            "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/windows-addon-toolchain.cmake" `
+            "-DFCITX5_WINDOWS_SDK=$sdk" "-DCMAKE_INSTALL_PREFIX=$sdk" `
+            -DARCH=ARM64 -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_CXX_COMPILER=$msys2/clangarm64/bin/clang++.exe" `
+            "-DCMAKE_MAKE_PROGRAM=$msys2/clangarm64/bin/ninja.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 addon probe configuration failed.' }
+          cmake --build build/ci-arm64/addon-probe -j 4
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 addon probe build failed.' }
+          ctest --test-dir build/ci-arm64/addon-probe --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'ARM64 plugin directory tests failed.' }
+          Copy-Item build/ci-arm64/addon-probe/addon_probe.exe dist/ci-arm64-full/bin/
+          Copy-Item build/ci-arm64/addon-probe/addon_probe.exe dist/ci-arm64/bin/
+          try {
+            & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default wenzhounese nyi
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled ARM64 Wenzhounese probe failed.' }
+            & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" "$PWD/dist/ci-arm64/plugins" wenzhounese --absent
+            if ($LASTEXITCODE -ne 0) { throw 'Base ARM64 runtime unexpectedly contains Wenzhounese.' }
+            foreach ($sample in @(@('wubi98', 'wq'), @('cangjie5', 'a'), @('jyutping-table', 'm'))) {
+              & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default $sample[0] $sample[1]
+              if ($LASTEXITCODE -ne 0) { throw "Bundled ARM64 table-extra probe failed: $($sample[0])" }
+              & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" --default $sample[0] --absent
+              if ($LASTEXITCODE -ne 0) { throw "Base ARM64 runtime unexpectedly contains table-extra: $($sample[0])" }
+            }
+            & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default zhuyin 'su3' --preedit
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled ARM64 Zhuyin probe failed.' }
+            & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" --default zhuyin --absent
+            if ($LASTEXITCODE -ne 0) { throw 'Base ARM64 runtime unexpectedly contains Zhuyin.' }
+            & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default mozc nihon --preedit
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled ARM64 Mozc probe failed.' }
+            & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" --default mozc --absent
+            if ($LASTEXITCODE -ne 0) { throw 'Base ARM64 runtime unexpectedly contains Mozc.' }
+            & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default skk 'Kanji     '
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled ARM64 SKK probe failed.' }
+            & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" --default skk --absent
+            if ($LASTEXITCODE -ne 0) { throw 'Base ARM64 runtime unexpectedly contains SKK.' }
+            & ./dist/ci-arm64-full/bin/addon_probe.exe "$PWD/dist/ci-arm64-full" --default hangul gks --trigger F9
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled ARM64 Hangul probe failed.' }
+            & ./dist/ci-arm64/bin/addon_probe.exe "$PWD/dist/ci-arm64" --default hangul --absent
+            if ($LASTEXITCODE -ne 0) { throw 'Base ARM64 runtime unexpectedly contains Hangul.' }
+            $env:PATH = "$PWD/dist/ci-arm64-full/bin;$PWD/dist/ci-arm64-full/plugins/fcitx5-zhuyin/bin;$env:PATH"
+            & ./build/ci-arm64/plugins/zhuyin-deps/zhuyin_model_probe.exe "$PWD/dist/ci-arm64-full/plugins/fcitx5-zhuyin/share/fcitx5/zhuyin"
+            if ($LASTEXITCODE -ne 0) { throw 'ARM64 Zhuyin model save/reload probe failed.' }
+          } finally { Remove-Item -LiteralPath dist/ci-arm64-full/bin/addon_probe.exe, dist/ci-arm64/bin/addon_probe.exe }
+
+      - name: Upload ARM64 integration test bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fcitx5-tests-arm64
+          path: build/ci-arm64/test-bundle/
+          if-no-files-found: error
+
+      - name: Upload base ARM64 runtime artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fcitx5-runtime-base-arm64
+          path: dist/ci-arm64/
+          if-no-files-found: error
+
+      - name: Upload full ARM64 runtime artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fcitx5-runtime-full-arm64
+          path: dist/ci-arm64-full/
+          if-no-files-found: error
+
+      - name: Upload ARM64 build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-build-logs
+          if-no-files-found: warn
+          path: |
+            build/ci-arm64/tsf/Testing/Temporary/*.log
+            build/ci-arm64/tsf/CMakeFiles/CMakeError.log
+            build/ci-arm64/tsf/CMakeFiles/CMakeOutput.log
+            build/ci-arm64/tsf-ec/CMakeFiles/CMakeError.log
+            build/ci-arm64/tsf-ec/CMakeFiles/CMakeOutput.log
+            build/ci-arm64/tsf-x86/Testing/Temporary/*.log
+            build/ci-arm64/tsf-x86/CMakeFiles/CMakeError.log
+            build/ci-arm64/tsf-x86/CMakeFiles/CMakeOutput.log
+
+  test-arm64:
+    needs: build-arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - name: Disable CRLF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+
+      - name: Download native ARM64 runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: Fcitx5-runtime-base-arm64
+          path: dist/ci-arm64
+
+      - name: Download native ARM64 integration probes
+        uses: actions/download-artifact@v8
+        with:
+          name: Fcitx5-tests-arm64
+          path: build/ci-arm64-tests
+
+      - name: Verify ARM64X, x86 and ARM64 test images
+        shell: pwsh
+        run: |
+          . ./win32/scripts/pe-machine.ps1
+          foreach ($image in Get-ChildItem build/ci-arm64-tests/tests -File |
+              Where-Object Extension -in '.exe', '.dll') {
+            Assert-PeMachine $image.FullName arm64
+          }
+          Assert-PeMachine build/ci-arm64-tests/dll/fcitx5-arm64.dll arm64x
+          Assert-PeMachine build/ci-arm64-tests/x86-peer/dll/fcitx5-x86.dll x86
+          Assert-PeMachine build/ci-arm64-tests/x64-host/test_tsf_runtime_host.exe x64
+          Assert-PeMachine build/ci-arm64-tests/render/Fcitx5Renderer.exe arm64
+          Assert-PeMachine dist/ci-arm64/bin/Fcitx5.exe arm64
+          Assert-PeMachine dist/ci-arm64/tsf/fcitx5-arm64.dll arm64x
+          Assert-PeMachine dist/ci-arm64/tsf/x86/fcitx5-x86.dll x86
+          Assert-PeMachine dist/ci-arm64/render/Fcitx5Renderer.exe arm64
+          Assert-PeMachine dist/ci-arm64/settings/Fcitx5Settings.exe arm64
+
+      - name: Verify ARM64X DLL loads in both native ARM64 and Prism x64 hosts
+        shell: pwsh
+        run: |
+          & ./build/ci-arm64-tests/tests/test_tsf_runtime_host.exe ./build/ci-arm64-tests/dll/fcitx5-arm64.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Native ARM64 host failed to load ARM64X fcitx5-arm64.dll.' }
+          & ./build/ci-arm64-tests/x64-host/test_tsf_runtime_host.exe ./build/ci-arm64-tests/dll/fcitx5-arm64.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Prism x64 host failed to load ARM64X fcitx5-arm64.dll (ARM64EC view).' }
+
+      - name: Test full-edition theme deployment on ARM64
+        run: |
+          git submodule update --init themes/fcitx5-theme-collection
+          ./scripts/test-deploy-themes.ps1 -SkinLoaderTest ./build/ci-arm64-tests/tests/test_skinloader.exe
+
+      - name: Verify ARM64X and x86 Pinyin, TSF and cross-architecture IPC
+        run: |
+          ./scripts/test-pinyin.ps1 -Prefix ./dist/ci-arm64 -TsfBuild ./build/ci-arm64-tests `
+            -Architecture arm64 -PeerTsfBuild ./build/ci-arm64-tests/x86-peer -SkipCTest
+
+      - name: Verify ARM64 input method selection, settings and commits
+        run: ./scripts/test-inputmethods.ps1 -Prefix ./dist/ci-arm64 -TsfBuild ./build/ci-arm64-tests -Architecture arm64
+
+      - name: Verify ARM64 engine translations in Chinese and English
+        run: ./scripts/test-engine-localization.ps1 -Prefix ./dist/ci-arm64 -TsfBuild ./build/ci-arm64-tests
+
+      - name: Verify ARM64 third-party dictionary loading
+        run: ./scripts/test-dictionaries.ps1 -Prefix ./dist/ci-arm64 -TsfBuild ./build/ci-arm64-tests
+
+      - name: Upload ARM64 integration diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-test-logs
+          if-no-files-found: warn
+          path: |
+            build/pinyin-test/*.log
+            build/cross-arch-*/*.err
+            build/dictionaries-test/*.log
+            build/inputmethods-test/**/*.log
+            build/engine-localization-test/**/*.log
+
   package-installer-x64:
     needs: build-x64
     runs-on: windows-2025
@@ -502,6 +932,201 @@ jobs:
             dist/installer/*.sha256
             dist/installer/*.txt
 
+  package-installer-arm64:
+    needs: build-arm64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [base, full]
+        runtime: [runtime, no-runtime]
+    steps:
+      - name: Disable CRLF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download native ARM64 runtime tree
+        uses: actions/download-artifact@v8
+        with:
+          name: Fcitx5-runtime-${{ matrix.edition }}-arm64
+          path: dist/installer-stage
+
+      - name: Install Inno Setup compiler
+        run: winget install --id JRSoftware.InnoSetup.7 -e --silent --accept-source-agreements --accept-package-agreements
+
+      - name: Check Inno Setup compiler
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem 'C:/Program Files (x86)/Inno Setup 7', 'C:/Program Files/Inno Setup 7', "$env:LOCALAPPDATA/Programs/Inno Setup 7" -Filter ISCC.exe -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$iscc) { throw 'ISCC.exe was not installed.' }
+          $version = (& $iscc.FullName --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^7\.\d+\.\d+(?:\..*)?(?:-.*)?$') { throw "Inno Setup 7 is required, got: $version" }
+          Write-Output "Using $($iscc.FullName)"
+          Write-Output "Inno Setup version: $version"
+          Get-AuthenticodeSignature $iscc.FullName | Format-List Status,SignerCertificate
+          "FCITX5_ISCC_PATH=$($iscc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Download and verify ARM64 runtime dependencies
+        if: matrix.runtime == 'runtime'
+        shell: pwsh
+        run: |
+          $lock = Get-Content cmake/installer-lock.json -Raw | ConvertFrom-Json
+          $vc = $lock.vcRuntimeArm64
+          $appRuntime = $lock.windowsAppRuntimeArm64
+          New-Item -ItemType Directory -Force build/installer-deps | Out-Null
+          Invoke-WebRequest -Uri $vc.url -OutFile "build/installer-deps/$($vc.file)"
+          Invoke-WebRequest -Uri $appRuntime.url -OutFile "build/installer-deps/$($appRuntime.file)"
+          if ((Get-FileHash "build/installer-deps/$($vc.file)" -Algorithm SHA256).Hash -ne $vc.sha256) {
+            throw 'ARM64 VC++ runtime hash mismatch.'
+          }
+          if ((Get-FileHash "build/installer-deps/$($appRuntime.file)" -Algorithm SHA256).Hash -ne $appRuntime.sha256) {
+            throw 'ARM64 Windows App Runtime hash mismatch.'
+          }
+          . ./win32/scripts/pe-machine.ps1
+          # The ARM64 VC++ redistributable is shipped as an x86 bootstrapper;
+          # Windows App Runtime ARM64 uses a native ARM64 installer.
+          if ($vc.payloadArchitecture -ne 'arm64' -or $appRuntime.payloadArchitecture -ne 'arm64') {
+            throw 'ARM64 runtime lock entries must target ARM64.'
+          }
+          Assert-PeMachine "build/installer-deps/$($vc.file)" $vc.installerArchitecture
+          Assert-PeMachine "build/installer-deps/$($appRuntime.file)" $appRuntime.installerArchitecture
+          foreach ($file in @($vc.file, $appRuntime.file)) {
+            $signature = Get-AuthenticodeSignature "build/installer-deps/$file"
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
+              throw "ARM64 runtime dependency has no valid Microsoft signature: $file ($($signature.Status))"
+            }
+          }
+
+      - name: Test architecture-aware installer packaging
+        run: ./scripts/test-build-installer.ps1
+
+      - name: Test installer wizard without system changes
+        run: |
+          ./scripts/test-installer-wizard.ps1 -IsccPath $env:FCITX5_ISCC_PATH
+          ./scripts/test-installer-restart.ps1 -IsccPath $env:FCITX5_ISCC_PATH
+
+      - name: Build ARM64 installer
+        shell: pwsh
+        run: |
+          $skipRuntimes = '${{ matrix.runtime }}' -eq 'no-runtime'
+          $suffix = if ($skipRuntimes) { '-no-runtime' } else { '' }
+          $package = 'Fcitx5-${{ github.run_number }}-${{ matrix.edition }}-arm64' + $suffix + '-setup'
+          ./scripts/build-installer.ps1 -Architecture arm64 -IsccPath $env:FCITX5_ISCC_PATH -Prefix ./dist/installer-stage -Dependencies ./build/installer-deps -Output ./dist/installer -PackageVersion 0.1.${{ github.run_number }}.0 -PackageName $package -SkipRuntimes:$skipRuntimes
+          "FCITX5_PACKAGE=$package" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify ARM64 installer metadata and bootstrapper architecture
+        shell: pwsh
+        run: |
+          . ./win32/scripts/pe-machine.ps1
+          $installer = "dist/installer/$env:FCITX5_PACKAGE.exe"
+          foreach ($suffix in @('.exe', '.exe.sha256', '.manifest.txt')) {
+            if (!(Test-Path -LiteralPath "dist/installer/$env:FCITX5_PACKAGE$suffix" -PathType Leaf)) {
+              throw "ARM64 installer output missing: $env:FCITX5_PACKAGE$suffix"
+            }
+          }
+          # Inno's x86 Setup runs under WoA emulation; its installed payload is ARM64 + ARM64X + x86 TSF.
+          Assert-PeMachine $installer x86
+          $manifest = Get-Content -Raw "dist/installer/metadata/$env:FCITX5_PACKAGE.runtime.json" | ConvertFrom-Json
+          if ($manifest.architecture -ne 'arm64' -or
+              @($manifest.files | Where-Object path -eq 'tsf/fcitx5-arm64.dll').Count -ne 1 -or
+              @($manifest.files | Where-Object path -eq 'tsf/x86/fcitx5-x86.dll').Count -ne 1 -or
+              @($manifest.files | Where-Object path -match 'fcitx5-x86_64').Count -ne 0) {
+            throw 'ARM64 installer manifest contains the wrong TSF architecture.'
+          }
+          $tableExtra = 'plugins/fcitx5-table-extra'
+          $expected = @("$tableExtra/licenses/LICENSES/GPL-3.0-or-later.txt")
+          foreach ($source in Get-ChildItem plugins/fcitx5-table-extra/tables -Filter '*.conf.in' -File) {
+            $method = $source.Name -replace '\.conf\.in$', ''
+            $expected += "$tableExtra/share/fcitx5/inputmethod/$method.conf"
+            $expected += "$tableExtra/share/fcitx5/table/$method.main.dict"
+          }
+          $zhuyin = 'plugins/fcitx5-zhuyin'
+          $expected += @("$zhuyin/lib/fcitx5/zhuyin.dll", "$zhuyin/bin/libzhuyin.dll",
+            "$zhuyin/share/fcitx5/addon/zhuyin.conf", "$zhuyin/share/fcitx5/inputmethod/zhuyin.conf",
+            "$zhuyin/licenses/libpinyin/COPYING", "$zhuyin/licenses/LICENSES/GPL-2.0-or-later.txt",
+            "$zhuyin/licenses/glib2/COPYING", "$zhuyin/licenses/db/LICENSE")
+          foreach ($name in @('bigram.db', 'gb_char.bin', 'gbk_char.bin', 'merged.bin',
+              'phrase_index.bin', 'pinyin_index.bin', 'addon_phrase_index.bin', 'addon_pinyin_index.bin',
+              'table.conf', 'easysymbols.txt')) {
+            $expected += "$zhuyin/share/fcitx5/zhuyin/$name"
+          }
+          $mozc = 'plugins/fcitx5-mozc'
+          $expected += @("$mozc/lib/fcitx5/libmozc.dll",
+            "$mozc/share/fcitx5/addon/mozc.conf", "$mozc/share/fcitx5/inputmethod/mozc.conf",
+            "$mozc/licenses/LICENSE", "$mozc/licenses/mozc/LICENSE",
+            "$mozc/licenses/abseil-cpp/LICENSE", "$mozc/licenses/protobuf/LICENSE",
+            "$mozc/share/locale/ja/LC_MESSAGES/fcitx5-mozc.mo",
+            "$mozc/share/locale/zh_CN/LC_MESSAGES/fcitx5-mozc.mo",
+            "$mozc/share/locale/zh_TW/LC_MESSAGES/fcitx5-mozc.mo")
+          $skk = 'plugins/fcitx5-skk'
+          $expected += @("$skk/lib/fcitx5/skk.dll", "$skk/bin/libskk.dll",
+            "$skk/share/fcitx5/addon/skk.conf", "$skk/share/fcitx5/inputmethod/skk.conf",
+            "$skk/share/fcitx5/skk/dictionary_list", "$skk/share/skk/SKK-JISYO.L",
+            "$skk/share/libskk/rules/default/metadata.json",
+            "$skk/licenses/LICENSES/GPL-3.0-or-later.txt", "$skk/licenses/libskk/COPYING",
+            "$skk/licenses/glib2/COPYING", "$skk/licenses/libgee/COPYING", "$skk/licenses/json-glib/COPYING",
+            "$skk/share/locale/ja/LC_MESSAGES/fcitx5-skk.mo",
+            "$skk/share/locale/zh_CN/LC_MESSAGES/fcitx5-skk.mo",
+            "$skk/share/locale/zh_TW/LC_MESSAGES/fcitx5-skk.mo")
+          $hangul = 'plugins/fcitx5-hangul'
+          $expected += @("$hangul/lib/fcitx5/libhangul.dll", "$hangul/bin/libhangul-1.dll",
+            "$hangul/share/fcitx5/addon/hangul.conf", "$hangul/share/fcitx5/inputmethod/hangul.conf",
+            "$hangul/share/fcitx5/hangul/symbol.txt",
+            "$hangul/share/libhangul/hanja/hanja.txt", "$hangul/share/libhangul/hanja/mssymbol.txt",
+            "$hangul/licenses/LICENSES/LGPL-2.1-or-later.txt", "$hangul/licenses/libhangul/COPYING",
+            "$hangul/share/locale/ko/LC_MESSAGES/fcitx5-hangul.mo",
+            "$hangul/share/locale/ja/LC_MESSAGES/fcitx5-hangul.mo",
+            "$hangul/share/locale/zh_CN/LC_MESSAGES/fcitx5-hangul.mo",
+            "$hangul/share/locale/zh_TW/LC_MESSAGES/fcitx5-hangul.mo")
+          $fullThemes = @('Ink.conf', 'Matcha.conf', 'Morandi.conf', 'Tiffany.conf', 'Twilight.conf',
+            'blibli.conf', 'naive.conf', 'nordic.conf', 'sky.conf', 'wetype.conf')
+          foreach ($theme in $fullThemes) {
+            $expected += "share/fcitx5/skins/$theme"
+          }
+          $expected += @('licenses/fcitx5-theme-collection/LICENSE.md',
+            'licenses/fcitx5-theme-collection/README.md')
+          foreach ($path in $expected) {
+            $count = @($manifest.files | Where-Object path -eq $path).Count
+            $required = if ('${{ matrix.edition }}' -eq 'full') { 1 } else { 0 }
+            if ($count -ne $required) { throw "Incorrect full-edition ARM64 installer payload: $path" }
+          }
+          if ('${{ matrix.edition }}' -eq 'base' -and @($manifest.files | Where-Object path -like 'plugins/*').Count -ne 0) {
+            throw 'Base ARM64 installer manifest unexpectedly contains plugin files.'
+          }
+          foreach ($baseSkin in @('macos-default.conf', 'win11-fluent.conf', 'black-gold.conf')) {
+            if (@($manifest.files | Where-Object path -eq "share/fcitx5/skins/$baseSkin").Count -ne 1) {
+              throw "Missing base skin in ARM64 installer payload: $baseSkin"
+            }
+          }
+          foreach ($excluded in @('BlackGold.conf', 'win11.conf')) {
+            if (@($manifest.files | Where-Object path -eq "share/fcitx5/skins/$excluded").Count -ne 0) {
+              throw "Duplicate upstream theme must not be in ARM64 installer payload: $excluded"
+            }
+          }
+          if ('${{ matrix.runtime }}' -eq 'runtime') {
+            if (@($manifest.dependencies | Where-Object path -eq 'vc_redist.arm64.exe').Count -ne 1 -or
+                @($manifest.dependencies | Where-Object path -eq 'WindowsAppRuntimeInstall-arm64.exe').Count -ne 1) {
+              throw 'ARM64 installer is missing architecture-matched runtime dependencies.'
+            }
+          } elseif ($manifest.dependencies.Count -ne 0) {
+            throw 'No-runtime ARM64 package unexpectedly contains runtime dependencies.'
+          }
+
+      - name: Upload ARM64 installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fcitx5-installer-${{ matrix.edition }}-arm64-${{ matrix.runtime }}
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/installer/*.exe
+            dist/installer/*.sha256
+            dist/installer/*.txt
+
   installer-smoke-x64:
     needs: package-installer-x64
     runs-on: windows-2025
@@ -537,8 +1162,43 @@ jobs:
           if-no-files-found: warn
           path: build/installer-smoke
 
+  installer-smoke-arm64:
+    needs: [package-installer-arm64, test-arm64]
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [base, full]
+    steps:
+      - name: Disable CRLF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+
+      - name: Download ARM64 runtime installer
+        uses: actions/download-artifact@v8
+        with:
+          name: Fcitx5-installer-${{ matrix.edition }}-arm64-runtime
+          path: dist/installer
+
+      - name: Run ARM64 install and uninstall smoke test
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem dist/installer -Filter "*-${{ matrix.edition }}-arm64-setup.exe" -File)
+          if ($installer.Count -ne 1) { throw "Expected exactly one ARM64 runtime installer, found $($installer.Count)." }
+          ./scripts/test-installer.ps1 -Architecture arm64 -InstallerPath $installer[0].FullName -ModernApps
+
+      - name: Upload ARM64 installer smoke logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-smoke-${{ matrix.edition }}-arm64-logs
+          if-no-files-found: warn
+          path: build/installer-smoke
+
   release:
-    needs: [build-x64, test-x64, test-x86, package-installer-x64, installer-smoke-x64]
+    needs: [build-x64, test-x64, test-x86, build-arm64, test-arm64, package-installer-x64, installer-smoke-x64, package-installer-arm64, installer-smoke-arm64]
     if: ${{ github.ref == 'refs/heads/master' && !contains(github.event.head_commit.message, '!release') }}
     runs-on: ubuntu-latest
     permissions:
@@ -550,7 +1210,7 @@ jobs:
       - name: Download installer artifact
         uses: actions/download-artifact@v8
         with:
-          pattern: Fcitx5-installer-*-x64-*
+          pattern: Fcitx5-installer-*
           merge-multiple: true
 
       - name: Create Nightly release
@@ -566,6 +1226,10 @@ jobs:
             Fcitx5-*-base-x64-no-runtime-setup.exe{,.sha256}
             Fcitx5-*-full-x64-setup.exe{,.sha256}
             Fcitx5-*-full-x64-no-runtime-setup.exe{,.sha256}
+            Fcitx5-*-base-arm64-setup.exe{,.sha256}
+            Fcitx5-*-base-arm64-no-runtime-setup.exe{,.sha256}
+            Fcitx5-*-full-arm64-setup.exe{,.sha256}
+            Fcitx5-*-full-arm64-no-runtime-setup.exe{,.sha256}
           )
 
           release_id=$(gh api "repos/$GH_REPO/releases" --paginate \

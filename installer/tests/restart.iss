@@ -16,7 +16,7 @@ OutputBaseFilename=restart-choice-test
 var
   StageUpgrade, StageOwned, StageSealed, StageSealAttempted, TestSilent: Boolean;
   Helper, Scenario: String;
-  HelperCalls, HelperResult, SealCalls, SealResult, StageSealError, ErrorMessages: Integer;
+  HelperCalls, HelperResult, SealCalls, SealResult, StageSealError, PostInstallError, ErrorMessages: Integer;
 
 function RunHelper(Command: String; OriginalUser: Boolean): Integer;
 begin
