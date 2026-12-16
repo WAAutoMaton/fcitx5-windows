@@ -1,9 +1,11 @@
 #include "../ipc/transport.h"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -103,6 +105,61 @@ void checkFrame(const Frame &frame, MessageType type, uint64_t requestId,
     assert(frame.contextId == contextId);
     assert(frame.payload == payload);
 }
+
+void copyBytes(void *buffer, DWORD size, const std::vector<uint8_t> &src,
+               size_t offset = 0) {
+    const auto available = src.size() > offset ? src.size() - offset : 0;
+    const auto count = std::min<size_t>(size, available);
+    if (count) {
+        std::memcpy(buffer, src.data() + offset, count);
+    }
+}
+
+// Deterministic I/O seam for the transport state machine. Real named-pipe
+// tests cover immediate message transfers; these hooks script immediate and
+// pending completions without depending on kernel timing.
+struct FakeIo {
+    using ReadFn =
+        std::function<BOOL(HANDLE, void *, DWORD, DWORD *, OVERLAPPED *)>;
+    using ResultFn =
+        std::function<BOOL(HANDLE, OVERLAPPED *, DWORD *, BOOL)>;
+    using TickFn = std::function<ULONGLONG()>;
+
+    static inline ReadFn readImpl;
+    static inline ResultFn resultImpl;
+    static inline TickFn tickImpl;
+    static inline int readCalls = 0;
+    static inline int cancelCalls = 0;
+    static inline int resultWaitCalls = 0;
+
+    static void reset() {
+        readImpl = nullptr;
+        resultImpl = nullptr;
+        tickImpl = nullptr;
+        readCalls = cancelCalls = resultWaitCalls = 0;
+    }
+
+    static BOOL readFile(HANDLE pipe, void *buffer, DWORD size,
+                         DWORD *bytesRead, OVERLAPPED *operation) {
+        ++readCalls;
+        return readImpl(pipe, buffer, size, bytesRead, operation);
+    }
+
+    static BOOL getOverlappedResult(HANDLE pipe, OVERLAPPED *operation,
+                                    DWORD *transferred, BOOL wait) {
+        if (wait) {
+            ++resultWaitCalls;
+        }
+        return resultImpl(pipe, operation, transferred, wait);
+    }
+
+    static BOOL cancelIoEx(HANDLE, OVERLAPPED *) {
+        ++cancelCalls;
+        return TRUE;
+    }
+
+    static ULONGLONG tickCount() { return tickImpl ? tickImpl() : 0; }
+};
 
 void testValidFrames() {
     PipePair pipes(L"valid");
@@ -239,6 +296,376 @@ void testMalformedFrames() {
     }
 }
 
+void testImmediateCompletionPaths() {
+    // Immediate header success for a payload-free frame.
+    {
+        FakeIo::reset();
+        Frame source;
+        source.type = MessageType::Ack;
+        source.requestId = 11;
+        source.contextId = 22;
+        const auto bytes = encodeFrame(source);
+        FakeIo::readImpl = [&bytes](HANDLE, void *buffer, DWORD size,
+                                    DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+            copyBytes(buffer, size, bytes);
+            *bytesRead = size;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        assert(detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        checkFrame(frame, MessageType::Ack, 11, 22, {});
+        assert(FakeIo::readCalls == 1);
+    }
+
+    // Immediate header ERROR_MORE_DATA, then immediate payload success.
+    {
+        FakeIo::reset();
+        Frame source;
+        source.type = MessageType::KeyReply;
+        source.requestId = 33;
+        source.contextId = 44;
+        source.payload = {0xde, 0xad, 0xbe, 0xef, 0x00};
+        const auto bytes = encodeFrame(source);
+        FakeIo::readImpl = [&bytes](HANDLE, void *buffer, DWORD size,
+                                    DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+            if (size == kHeaderSize) {
+                copyBytes(buffer, size, bytes);
+                *bytesRead = size;
+                SetLastError(ERROR_MORE_DATA);
+                return FALSE;
+            }
+            copyBytes(buffer, size, bytes, kHeaderSize);
+            *bytesRead = size;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        assert(detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        checkFrame(frame, MessageType::KeyReply, 33, 44,
+                   {0xde, 0xad, 0xbe, 0xef, 0x00});
+        assert(FakeIo::readCalls == 2);
+    }
+
+    // Immediate ERROR_MORE_DATA where an overlapped ReadFile leaves the byte
+    // count unset: the fully filled requested size is used.
+    {
+        FakeIo::reset();
+        Frame source;
+        source.type = MessageType::KeyReply;
+        source.requestId = 55;
+        source.contextId = 66;
+        source.payload = {0x01, 0x02};
+        const auto bytes = encodeFrame(source);
+        FakeIo::readImpl = [&bytes](HANDLE, void *buffer, DWORD size,
+                                    DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+            if (size == kHeaderSize) {
+                copyBytes(buffer, size, bytes);
+                *bytesRead = 0;
+                SetLastError(ERROR_MORE_DATA);
+                return FALSE;
+            }
+            copyBytes(buffer, size, bytes, kHeaderSize);
+            *bytesRead = size;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        assert(detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        checkFrame(frame, MessageType::KeyReply, 55, 66, {0x01, 0x02});
+    }
+
+    // Immediate transport error is preserved and the frame is untouched.
+    {
+        FakeIo::reset();
+        FakeIo::readImpl = [](HANDLE, void *, DWORD, DWORD *bytesRead,
+                              OVERLAPPED *) -> BOOL {
+            *bytesRead = 0;
+            SetLastError(ERROR_BROKEN_PIPE);
+            return FALSE;
+        };
+        Frame frame;
+        frame.type = MessageType::KeyReply;
+        frame.requestId = 5;
+        frame.contextId = 6;
+        frame.payload = {9};
+        assert(!detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(GetLastError() == ERROR_BROKEN_PIPE);
+        assert(frame.type == MessageType::KeyReply && frame.requestId == 5 &&
+               frame.contextId == 6 &&
+               frame.payload == std::vector<uint8_t>{9});
+    }
+}
+
+void testPendingCompletionPaths() {
+    FakeIo::reset();
+    Frame source;
+    source.type = MessageType::KeyReply;
+    source.requestId = 77;
+    source.contextId = 88;
+    source.payload = {1, 2, 3, 4};
+    const auto bytes = encodeFrame(source);
+    int resultIndex = 0;
+    FakeIo::readImpl = [&bytes](HANDLE, void *buffer, DWORD size,
+                                DWORD *bytesRead,
+                                OVERLAPPED *operation) -> BOOL {
+        if (size == kHeaderSize) {
+            copyBytes(buffer, size, bytes);
+        } else {
+            copyBytes(buffer, size, bytes, kHeaderSize);
+        }
+        *bytesRead = 0;
+        // Complete asynchronously: the event is signaled after ReadFile
+        // reported ERROR_IO_PENDING, and results come from GetOverlappedResult.
+        SetEvent(operation->hEvent);
+        SetLastError(ERROR_IO_PENDING);
+        return FALSE;
+    };
+    FakeIo::resultImpl = [&resultIndex](HANDLE, OVERLAPPED *, DWORD *transferred,
+                                        BOOL wait) -> BOOL {
+        if (wait) {
+            *transferred = 0;
+            return TRUE;
+        }
+        if (resultIndex++ == 0) {
+            *transferred = kHeaderSize;
+            SetLastError(ERROR_MORE_DATA);
+            return FALSE;
+        }
+        *transferred = 4;
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
+    };
+    Frame frame;
+    assert(detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                         5000, nullptr, kMaxPayloadSize));
+    checkFrame(frame, MessageType::KeyReply, 77, 88, {1, 2, 3, 4});
+    assert(FakeIo::readCalls == 2);
+    assert(FakeIo::resultWaitCalls == 0);
+
+    // Pending completion reported as an error preserves that error.
+    {
+        FakeIo::reset();
+        FakeIo::tickImpl = [] { return 1000ULL; };
+        FakeIo::readImpl = [](HANDLE, void *, DWORD, DWORD *bytesRead,
+                              OVERLAPPED *operation) -> BOOL {
+            *bytesRead = 0;
+            SetEvent(operation->hEvent);
+            SetLastError(ERROR_IO_PENDING);
+            return FALSE;
+        };
+        FakeIo::resultImpl = [](HANDLE, OVERLAPPED *, DWORD *transferred,
+                                BOOL wait) -> BOOL {
+            assert(!wait);
+            *transferred = 0;
+            SetLastError(ERROR_BROKEN_PIPE);
+            return FALSE;
+        };
+        Frame failed;
+        assert(!detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), failed, 5000, nullptr, kMaxPayloadSize));
+        assert(GetLastError() == ERROR_BROKEN_PIPE);
+        assert(failed.payload.empty());
+    }
+}
+
+void testSharedDeadlineBudget() {
+    // A header stage that consumes the whole timeout cannot be followed by an
+    // immediately completable payload read: the payload read is never issued.
+    {
+        FakeIo::reset();
+        ULONGLONG now = 1000;
+        FakeIo::tickImpl = [&now] { return now; };
+        const auto header = frameBytes(MessageType::Ack, 1, 0, 2);
+        FakeIo::readImpl = [&header, &now](HANDLE, void *buffer, DWORD size,
+                                           DWORD *bytesRead,
+                                           OVERLAPPED *) -> BOOL {
+            assert(size == kHeaderSize);
+            copyBytes(buffer, size, header);
+            *bytesRead = size;
+            now = 1100; // 100 ms budget fully consumed by the header stage
+            SetLastError(ERROR_MORE_DATA);
+            return FALSE;
+        };
+        Frame frame;
+        frame.type = MessageType::KeyReply;
+        frame.requestId = 42;
+        frame.contextId = 43;
+        frame.payload = {7, 8};
+        assert(!detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 100, nullptr, kMaxPayloadSize));
+        assert(GetLastError() == ERROR_SEM_TIMEOUT);
+        assert(FakeIo::readCalls == 1);
+        assert(frame.type == MessageType::Error && frame.requestId == 0 &&
+               frame.contextId == 0 && frame.payload.empty());
+    }
+    // A zero timeout remains a poll: an immediately available frame succeeds.
+    {
+        FakeIo::reset();
+        ULONGLONG now = 2000;
+        FakeIo::tickImpl = [&now] { return now; };
+        Frame source;
+        source.type = MessageType::Ack;
+        source.requestId = 2;
+        const auto bytes = encodeFrame(source);
+        FakeIo::readImpl = [&bytes](HANDLE, void *buffer, DWORD size,
+                                    DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+            copyBytes(buffer, size, bytes);
+            *bytesRead = size;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        assert(detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 0, nullptr, kMaxPayloadSize));
+        checkFrame(frame, MessageType::Ack, 2, 0, {});
+    }
+}
+
+void testPendingPayloadTimeout() {
+    FakeIo::reset();
+    const auto header = frameBytes(MessageType::Ack, 1, 0, 64);
+    FakeIo::readImpl = [&header](HANDLE, void *buffer, DWORD size,
+                                 DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+        if (size == kHeaderSize) {
+            copyBytes(buffer, size, header);
+            *bytesRead = size;
+            SetLastError(ERROR_MORE_DATA);
+            return FALSE;
+        }
+        // Payload read stays pending: the event is never signaled.
+        *bytesRead = 0;
+        SetLastError(ERROR_IO_PENDING);
+        return FALSE;
+    };
+    FakeIo::resultImpl = [](HANDLE, OVERLAPPED *, DWORD *transferred,
+                            BOOL wait) -> BOOL {
+        assert(wait);
+        *transferred = 0;
+        return TRUE;
+    };
+    Frame frame;
+    const auto start = GetTickCount64();
+    assert(!detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                          50, nullptr, kMaxPayloadSize));
+    assert(GetLastError() == ERROR_SEM_TIMEOUT);
+    assert(GetTickCount64() - start < 1000);
+    assert(FakeIo::readCalls == 2);
+    assert(FakeIo::cancelCalls == 1);
+    assert(FakeIo::resultWaitCalls == 1);
+    assert(frame.payload.empty());
+}
+
+void testPendingPayloadCancellation() {
+    FakeIo::reset();
+    const auto header = frameBytes(MessageType::Ack, 3, 0, 64);
+    HANDLE pending = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    assert(pending);
+    HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    assert(stop);
+    FakeIo::readImpl = [&header, pending](HANDLE, void *buffer, DWORD size,
+                                          DWORD *bytesRead,
+                                          OVERLAPPED *) -> BOOL {
+        if (size == kHeaderSize) {
+            copyBytes(buffer, size, header);
+            *bytesRead = size;
+            SetLastError(ERROR_MORE_DATA);
+            return FALSE;
+        }
+        *bytesRead = 0;
+        // Announce that the payload read is now pending; the test sets the
+        // stop event only after this point.
+        SetEvent(pending);
+        SetLastError(ERROR_IO_PENDING);
+        return FALSE;
+    };
+    FakeIo::resultImpl = [](HANDLE, OVERLAPPED *, DWORD *transferred,
+                            BOOL wait) -> BOOL {
+        assert(wait);
+        *transferred = 0;
+        return TRUE;
+    };
+    bool ok = true;
+    DWORD readerError = 0;
+    std::thread reader([&] {
+        Frame frame;
+        ok = detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                           INFINITE, stop, kMaxPayloadSize);
+        readerError = GetLastError();
+    });
+    assert(WaitForSingleObject(pending, 2000) == WAIT_OBJECT_0);
+    SetEvent(stop);
+    reader.join();
+    assert(!ok);
+    assert(readerError == ERROR_OPERATION_ABORTED);
+    assert(FakeIo::readCalls == 2);
+    assert(FakeIo::cancelCalls == 1);
+    assert(FakeIo::resultWaitCalls == 1);
+    CloseHandle(pending);
+    CloseHandle(stop);
+}
+
+void testFrameStateConsistency() {
+    // Header-stage rejection leaves a pre-existing frame untouched.
+    {
+        FakeIo::reset();
+        const auto bad =
+            frameBytes(MessageType::Ack, 9, 0, 0, kVersion, kMagic + 1);
+        FakeIo::readImpl = [&bad](HANDLE, void *buffer, DWORD size,
+                                  DWORD *bytesRead, OVERLAPPED *) -> BOOL {
+            copyBytes(buffer, size, bad);
+            *bytesRead = size;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        frame.type = MessageType::KeyReply;
+        frame.requestId = 55;
+        frame.contextId = 66;
+        frame.payload = {1, 2, 3};
+        assert(!detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(GetLastError() == ERROR_INVALID_DATA);
+        assert(frame.type == MessageType::KeyReply && frame.requestId == 55 &&
+               frame.contextId == 66 &&
+               frame.payload == std::vector<uint8_t>({1, 2, 3}));
+    }
+    // Payload-stage failure publishes neither partial payload nor metadata.
+    {
+        FakeIo::reset();
+        const auto header = frameBytes(MessageType::KeyReply, 111, 222, 4);
+        int call = 0;
+        FakeIo::readImpl = [&header, &call](HANDLE, void *buffer, DWORD size,
+                                            DWORD *bytesRead,
+                                            OVERLAPPED *) -> BOOL {
+            if (call++ == 0) {
+                copyBytes(buffer, size, header);
+                *bytesRead = size;
+                SetLastError(ERROR_MORE_DATA);
+                return FALSE;
+            }
+            std::memset(buffer, 0xaa, 2);
+            *bytesRead = 2;
+            SetLastError(ERROR_SUCCESS);
+            return TRUE;
+        };
+        Frame frame;
+        frame.type = MessageType::KeyReply;
+        frame.requestId = 55;
+        frame.contextId = 66;
+        frame.payload = {1, 2, 3};
+        assert(!detail::readFrameWith<FakeIo>(
+            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(GetLastError() == ERROR_INVALID_DATA);
+        assert(frame.type == MessageType::Error && frame.requestId == 0 &&
+               frame.contextId == 0 && frame.payload.empty());
+    }
+}
+
 void testTimeoutAndCancellation() {
     {
         PipePair pipes(L"timeout");
@@ -257,47 +684,12 @@ void testTimeoutAndCancellation() {
         assert(GetLastError() == ERROR_OPERATION_ABORTED);
         CloseHandle(stop);
     }
-    {
-        // A frame whose header arrives but whose payload never does must
-        // still respect the single overall timeout budget.
-        PipePair pipes(L"payload-timeout");
-        // Header declares 16 payload bytes but the message contains only one
-        // payload byte: header read sees ERROR_MORE_DATA, then the payload
-        // read blocks on the remaining bytes that never arrive.
-        {
-            auto bytes = frameBytes(MessageType::Ack, 1, 0, 16);
-            bytes.push_back(0x01);
-            writeRaw(pipes.server, bytes);
-        }
-        const auto start = GetTickCount64();
-        Frame frame;
-        assert(!readFrame(pipes.client, frame, 100));
-        assert(GetLastError() == ERROR_SEM_TIMEOUT);
-        assert(GetTickCount64() - start < 1000);
-    }
-    {
-        // Deterministic cancellation during a payload read: header declares
-        // 16 payload bytes but the message carries only one, so the payload
-        // read waits for bytes that never arrive; set the stop event after it
-        // has started.
-        PipePair pipes(L"stop-payload");
-        {
-            auto bytes = frameBytes(MessageType::Ack, 1, 0, 16);
-            bytes.push_back(0x01);
-            writeRaw(pipes.server, bytes);
-        }
-        HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        assert(stop);
-        std::thread waiter([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            SetEvent(stop);
-        });
-        Frame frame;
-        assert(!readFrame(pipes.client, frame, INFINITE, stop));
-        assert(GetLastError() == ERROR_OPERATION_ABORTED);
-        waiter.join();
-        CloseHandle(stop);
-    }
+    // Pending payload timeout and cancellation are covered deterministically
+    // by testPendingPayloadTimeout / testPendingPayloadCancellation through
+    // FakeIo. A real message-mode pipe cannot present a schedulable "header
+    // consumed, payload still pending" state: one WriteFile is one atomic
+    // message, and a message larger than the pipe buffer is streamed by the
+    // kernel to completion as soon as the reader frees buffer space.
 }
 
 } // namespace
@@ -336,6 +728,12 @@ int main() {
     testPayloadLimits();
     testMalformedFrames();
     testTimeoutAndCancellation();
+    testImmediateCompletionPaths();
+    testPendingCompletionPaths();
+    testSharedDeadlineBudget();
+    testPendingPayloadTimeout();
+    testPendingPayloadCancellation();
+    testFrameStateConsistency();
 
     Frame oversized;
     oversized.payload.resize(kMaxPayloadSize + 1);
