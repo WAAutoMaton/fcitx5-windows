@@ -47,10 +47,9 @@ int wmain(int argc, wchar_t **argv) {
         CloseHandle(connect.hEvent);
         ipc::Frame request;
         while (ipc::readFrame(pipe, request, 10000)) {
-            ipc::Frame reply{ipc::MessageType::Error,
-                             request.requestId,
-                             request.contextId,
-                             {}};
+            ipc::Frame reply = ipc::makeErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "unsupported in UI test fixture");
             if (request.contextId) {
                 ipc::writeFrame(pipe, reply, 1000);
                 continue;

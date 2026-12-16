@@ -11,7 +11,7 @@ int main() {
     wideIds.requestId = 0x8877665544332211ULL;
     wideIds.contextId = 0xffeeddccbbaa0099ULL;
     const std::vector<uint8_t> expected = {
-        0x58, 0x43, 0x57, 0x46, 19,   0,    8,    0,    0,    0,
+        0x58, 0x43, 0x57, 0x46, 20,   0,    8,    0,    0,    0,
         0,    0,    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
         0x99, 0,    0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
     assert(encodeFrame(wideIds) == expected && expected.size() == kHeaderSize);
@@ -19,6 +19,104 @@ int main() {
     assert(decodeFrame(expected, restoredIds));
     assert(restoredIds.requestId == wideIds.requestId &&
            restoredIds.contextId == wideIds.contextId);
+
+    // Structured ErrorReply codec: every defined code round-trips.
+    const IpcErrorCode allCodes[] = {
+        IpcErrorCode::InvalidRequest,    IpcErrorCode::ContextNotFound,
+        IpcErrorCode::ContextNotOwned,   IpcErrorCode::ContextNotFocused,
+        IpcErrorCode::StaleCandidate,    IpcErrorCode::InvalidCandidate,
+        IpcErrorCode::InternalError,     IpcErrorCode::AccessDenied,
+        IpcErrorCode::UnsupportedMessage};
+    for (const auto code : allCodes) {
+        assert(validIpcErrorCode(code));
+        ErrorReply original{code, "message text"};
+        ErrorReply decoded;
+        assert(decodeErrorReply(encodeErrorReply(original), decoded));
+        assert(decoded.code == code && decoded.message == original.message);
+    }
+    assert(!validIpcErrorCode(IpcErrorCode::None));
+    {
+        ErrorReply empty{IpcErrorCode::ContextNotFound, ""};
+        ErrorReply decoded;
+        assert(decodeErrorReply(encodeErrorReply(empty), decoded));
+        assert(decoded.code == IpcErrorCode::ContextNotFound &&
+               decoded.message.empty());
+    }
+    {
+        const std::string chinese =
+            "\xe6\x97\xa0\xe6\x95\x88\xe7\x9a\x84\xe5\x80\x99\xe9\x80\x89"
+            "\xe8\xaf\x8d\xe7\xb4\xa2\xe5\xbc\x95";
+        ErrorReply original{IpcErrorCode::InvalidCandidate, chinese};
+        ErrorReply decoded;
+        assert(decodeErrorReply(encodeErrorReply(original), decoded));
+        assert(decoded.code == IpcErrorCode::InvalidCandidate &&
+               decoded.message == chinese);
+    }
+    {
+        ErrorReply atLimit{IpcErrorCode::InternalError,
+                           std::string(kMaxErrorMessageLength, 'x')};
+        ErrorReply decoded;
+        assert(decodeErrorReply(encodeErrorReply(atLimit), decoded));
+        assert(decoded.message.size() == kMaxErrorMessageLength);
+    }
+    {
+        ErrorReply tooLong{IpcErrorCode::InternalError,
+                           std::string(kMaxErrorMessageLength + 1, 'y')};
+        const auto payload = encodeErrorReply(tooLong);
+        ErrorReply sentinel{IpcErrorCode::AccessDenied, "keep-me"};
+        assert(!decodeErrorReply(payload, sentinel));
+        assert(sentinel.code == IpcErrorCode::AccessDenied &&
+               sentinel.message == "keep-me");
+    }
+    {
+        ErrorReply original{IpcErrorCode::InvalidRequest, "truncated"};
+        auto payload = encodeErrorReply(original);
+        ErrorReply sentinel{IpcErrorCode::AccessDenied, "keep-me"};
+        auto truncated = payload;
+        truncated.pop_back();
+        assert(!decodeErrorReply(truncated, sentinel));
+        assert(sentinel.code == IpcErrorCode::AccessDenied &&
+               sentinel.message == "keep-me");
+        truncated = payload;
+        truncated.resize(1);
+        assert(!decodeErrorReply(truncated, sentinel));
+        assert(!decodeErrorReply(std::vector<uint8_t>{}, sentinel));
+        assert(sentinel.code == IpcErrorCode::AccessDenied &&
+               sentinel.message == "keep-me");
+        auto trailing = payload;
+        trailing.push_back(0);
+        assert(!decodeErrorReply(trailing, sentinel));
+        assert(sentinel.code == IpcErrorCode::AccessDenied &&
+               sentinel.message == "keep-me");
+    }
+    {
+        const uint16_t rawCodes[] = {
+            0, static_cast<uint16_t>(kLastIpcErrorCode) + 1, 0xffff};
+        for (const auto raw : rawCodes) {
+            Writer writer;
+            writer.u16(raw);
+            writer.string("x");
+            ErrorReply sentinel{IpcErrorCode::AccessDenied, "keep-me"};
+            assert(!decodeErrorReply(writer.take(), sentinel));
+            assert(sentinel.code == IpcErrorCode::AccessDenied &&
+                   sentinel.message == "keep-me");
+        }
+    }
+    {
+        Frame request;
+        request.type = MessageType::FocusIn;
+        request.requestId = 0x1122334455667788ULL;
+        request.contextId = 0x99aabbccddeeff00ULL;
+        const auto response = makeErrorResponse(
+            request, IpcErrorCode::ContextNotFound, "unknown context");
+        assert(response.type == MessageType::Error &&
+               response.requestId == request.requestId &&
+               response.contextId == request.contextId);
+        ErrorReply decoded;
+        assert(decodeErrorReply(response.payload, decoded) &&
+               decoded.code == IpcErrorCode::ContextNotFound &&
+               decoded.message == "unknown context");
+    }
     assert(hostCommand(MessageType::OpenUserDataFolder));
     assert(hostCommand(MessageType::RestartServices));
     assert(hostCommand(MessageType::StopServices));
@@ -31,7 +129,7 @@ int main() {
     assert(globalSettingsRequest(MessageType::GetSkins));
     assert(!globalSettingsRequest(MessageType::AttachRenderChannel));
     assert(!globalSettingsRequest(MessageType::HoverCandidate));
-    assert(kVersion == 19);
+    assert(kVersion == 20);
     assert(validCandidateHoverTarget(CandidateHoverTarget::None));
     assert(validCandidateHoverTarget(CandidateHoverTarget::Candidate));
     assert(validCandidateHoverTarget(CandidateHoverTarget::PrevPage));
@@ -39,8 +137,8 @@ int main() {
     assert(!validCandidateHoverTarget(static_cast<CandidateHoverTarget>(4)));
     assert(validLanguage(UiLanguage::Japanese, false));
     assert(validLanguage(UiLanguage::Korean, false));
-    assert(!validLanguage(static_cast<UiLanguage>(
-        static_cast<uint8_t>(UiLanguage::Korean) + 1)));
+    assert(!validLanguage(
+        static_cast<UiLanguage>(static_cast<uint8_t>(UiLanguage::Korean) + 1)));
     assert(validSkinId("macos-default"));
     assert(validSkinId("win11-fluent"));
     assert(!validSkinId(""));
@@ -353,13 +451,30 @@ int main() {
     skins.rendererRunning = true;
     skins.activeSkinId = "win11-fluent";
     skins.loadedSkinId = "win11-fluent";
-    skins.skins = {
-        {"macos-default", "macOS Default", "Fcitx5", "Default adaptive skin",
-         SkinSource::Builtin, SkinStatus::Valid, true, {}},
-        {"win11-fluent", "Windows 11 Fluent", "Fcitx5", "Fluent acrylic skin",
-         SkinSource::User, SkinStatus::Active, true, {}},
-        {"broken", "broken", {}, {}, SkinSource::User, SkinStatus::Invalid,
-         false, "missing config"}};
+    skins.skins = {{"macos-default",
+                    "macOS Default",
+                    "Fcitx5",
+                    "Default adaptive skin",
+                    SkinSource::Builtin,
+                    SkinStatus::Valid,
+                    true,
+                    {}},
+                   {"win11-fluent",
+                    "Windows 11 Fluent",
+                    "Fcitx5",
+                    "Fluent acrylic skin",
+                    SkinSource::User,
+                    SkinStatus::Active,
+                    true,
+                    {}},
+                   {"broken",
+                    "broken",
+                    {},
+                    {},
+                    SkinSource::User,
+                    SkinStatus::Invalid,
+                    false,
+                    "missing config"}};
     SkinsReply restoredSkins;
     const auto skinsPayload = encodeSkinsReply(skins);
     assert(decodeSkinsReply(skinsPayload, restoredSkins) &&
@@ -373,8 +488,8 @@ int main() {
     assert(decodeRenderChannelRequest(encodeRenderChannelRequest(channelReq),
                                       restoredChannelReq) &&
            restoredChannelReq == channelReq);
-    assert(!decodeRenderChannelRequest(encodeRenderChannelRequest({0, 100, 100}),
-                                       restoredChannelReq));
+    assert(!decodeRenderChannelRequest(
+        encodeRenderChannelRequest({0, 100, 100}), restoredChannelReq));
 
     RenderChannelReply channelReply{true, 0x1234, 0x5678, 12583424, 3},
         restoredChannelReply;
@@ -405,15 +520,14 @@ int main() {
     RendererHoverCandidateMsg renderHover{
         5, 9, 12, CandidateHoverTarget::Candidate, 2, 77};
     RendererHoverCandidateMsg restoredRenderHover;
-    assert(decodeRendererHoverCandidate(
-               encodeRendererHoverCandidate(renderHover),
-               restoredRenderHover) &&
-           restoredRenderHover == renderHover);
+    assert(
+        decodeRendererHoverCandidate(encodeRendererHoverCandidate(renderHover),
+                                     restoredRenderHover) &&
+        restoredRenderHover == renderHover);
     RendererHoverCandidateMsg pageHover{
         5, 9, 12, CandidateHoverTarget::NextPage, 0, 78};
-    assert(decodeRendererHoverCandidate(
-               encodeRendererHoverCandidate(pageHover),
-               restoredRenderHover) &&
+    assert(decodeRendererHoverCandidate(encodeRendererHoverCandidate(pageHover),
+                                        restoredRenderHover) &&
            restoredRenderHover == pageHover);
     RendererHoverCandidateMsg invalidHover = renderHover;
     invalidHover.index = kMaxCandidates;

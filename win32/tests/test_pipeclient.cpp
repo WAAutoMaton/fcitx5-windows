@@ -1,0 +1,441 @@
+#include "../ipc/transport.h"
+#include "../tsf/pipeclient.h"
+
+#include <atomic>
+#include <cassert>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace ipc = fcitx::win32::ipc;
+
+namespace {
+
+std::atomic<unsigned> pipeCounter{1};
+
+std::wstring uniquePipeName() {
+    return L"\\\\.\\pipe\\fcitx5-pipeclient-test-" +
+           std::to_wstring(GetCurrentProcessId()) + L"-" +
+           std::to_wstring(pipeCounter.fetch_add(1));
+}
+
+std::vector<uint8_t> encodeContextId(uint64_t contextId) {
+    ipc::Writer writer;
+    writer.u64(contextId);
+    return writer.take();
+}
+
+std::vector<uint8_t> encodeError(ipc::IpcErrorCode code, std::string message) {
+    return ipc::encodeErrorReply({code, std::move(message)});
+}
+
+struct Step {
+    enum class Kind { Reply, DropConnection };
+    Kind kind = Kind::Reply;
+    ipc::MessageType type = ipc::MessageType::Ack;
+    std::vector<uint8_t> payload;
+    DWORD delayMs = 0;
+    bool wrongRequestId = false;
+    bool wrongContextId = false;
+    bool assignContextId = false;
+    uint64_t contextId = 0;
+};
+
+Step replyStep(ipc::MessageType type, std::vector<uint8_t> payload = {}) {
+    Step step;
+    step.type = type;
+    step.payload = std::move(payload);
+    return step;
+}
+
+// Minimal in-process named-pipe server: performs the Hello handshake and then
+// answers the scripted request sequence one frame at a time.
+class ScriptedPipeServer {
+  public:
+    explicit ScriptedPipeServer(std::vector<Step> steps)
+        : name_(uniquePipeName()), steps_(std::move(steps)) {
+        ready_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        assert(ready_);
+        thread_ = std::thread([this] { run(); });
+    }
+    ~ScriptedPipeServer() { shutdown(); }
+
+    ScriptedPipeServer(const ScriptedPipeServer &) = delete;
+    ScriptedPipeServer &operator=(const ScriptedPipeServer &) = delete;
+
+    const std::wstring &name() const { return name_; }
+    void waitReady() const {
+        assert(WaitForSingleObject(ready_, 5000) == WAIT_OBJECT_0);
+    }
+    void shutdown() {
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+        if (ready_) {
+            CloseHandle(ready_);
+            ready_ = nullptr;
+        }
+    }
+    bool ok() const { return ok_; }
+    bool handshake() const { return handshake_; }
+
+  private:
+    void run() {
+        HANDLE pipe = CreateNamedPipeW(
+            name_.c_str(), PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
+                PIPE_REJECT_REMOTE_CLIENTS,
+            1, ipc::kHeaderSize + ipc::kMaxPayloadSize,
+            ipc::kHeaderSize + ipc::kMaxPayloadSize, 0, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE) {
+            ok_ = false;
+            SetEvent(ready_);
+            return;
+        }
+        SetEvent(ready_);
+        if (!ConnectNamedPipe(pipe, nullptr) &&
+            GetLastError() != ERROR_PIPE_CONNECTED) {
+            CloseHandle(pipe);
+            return;
+        }
+        ok_ = true;
+        ipc::Frame request;
+        if (!ipc::readFrame(pipe, request, 5000) ||
+            request.type != ipc::MessageType::Hello || request.requestId == 0 ||
+            request.contextId != 0 || !request.payload.empty()) {
+            ok_ = false;
+            CloseHandle(pipe);
+            return;
+        }
+        ipc::Writer version;
+        version.u16(ipc::kVersion);
+        ipc::Frame helloReply = request;
+        helloReply.type = ipc::MessageType::HelloReply;
+        helloReply.payload = version.take();
+        if (!ipc::writeFrame(pipe, helloReply, 1000)) {
+            ok_ = false;
+            CloseHandle(pipe);
+            return;
+        }
+        handshake_ = true;
+        for (const auto &step : steps_) {
+            if (!ipc::readFrame(pipe, request, 5000)) {
+                ok_ = false;
+                break;
+            }
+            if (step.kind == Step::Kind::DropConnection) {
+                break;
+            }
+            if (step.delayMs) {
+                Sleep(step.delayMs);
+            }
+            ipc::Frame reply = request;
+            reply.type = step.type;
+            reply.payload = step.payload;
+            if (step.wrongRequestId) {
+                reply.requestId = request.requestId + 1000;
+            }
+            if (step.assignContextId) {
+                reply.contextId = step.contextId;
+            } else if (step.wrongContextId) {
+                reply.contextId = request.contextId + 1000;
+            }
+            if (!ipc::writeFrame(pipe, reply, 1000)) {
+                ok_ = false;
+                break;
+            }
+        }
+        CloseHandle(pipe);
+    }
+
+    std::wstring name_;
+    std::vector<Step> steps_;
+    HANDLE ready_ = nullptr;
+    std::thread thread_;
+    bool ok_ = false;
+    bool handshake_ = false;
+};
+
+// dial() waits for the server pipe and performs the Hello handshake.
+void dial(ScriptedPipeServer &server, fcitx::PipeClient &client) {
+    server.waitReady();
+    assert(client.connect());
+    assert(client.connected());
+}
+
+fcitx::IpcError sentinelError() {
+    fcitx::IpcError error;
+    error.kind = fcitx::IpcFailureKind::Remote;
+    error.code = ipc::IpcErrorCode::InternalError;
+    error.win32Error = 12345;
+    error.message = "sentinel";
+    return error;
+}
+
+void testNormalRequests() {
+    constexpr uint64_t contextId = 42;
+    ipc::KeyReply expected;
+    expected.consumed = true;
+    expected.enabled = true;
+    expected.commit = "hello";
+    expected.preedit = "ni";
+    expected.preeditCursor = 2;
+    expected.candidateGeneration = 7;
+
+    std::vector<Step> steps;
+    {
+        Step step = replyStep(ipc::MessageType::CreateContextReply,
+                              encodeContextId(contextId));
+        step.assignContextId = true;
+        step.contextId = contextId;
+        steps.push_back(step);
+    }
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    steps.push_back(
+        replyStep(ipc::MessageType::KeyReply, ipc::encodeKeyReply(expected)));
+    steps.push_back(
+        replyStep(ipc::MessageType::KeyReply, ipc::encodeKeyReply(expected)));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    ScriptedPipeServer server(steps);
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+
+    uint64_t created = 0;
+    auto error = sentinelError();
+    assert(client.createContext(1ULL << 1, created, &error));
+    assert(created == contextId);
+    assert(error.kind == fcitx::IpcFailureKind::None &&
+           error.code == ipc::IpcErrorCode::None &&
+           error.win32Error == ERROR_SUCCESS && error.message.empty());
+    assert(client.focusIn(contextId, &error));
+    assert(error.kind == fcitx::IpcFailureKind::None);
+
+    ipc::KeyReply keyReply;
+    assert(client.key(contextId, false, 'A', 0, 0, 0, keyReply, 0, &error));
+    assert(keyReply.consumed && keyReply.enabled && keyReply.commit == "hello");
+    ipc::KeyReply pollReply;
+    assert(client.poll(contextId, pollReply, &error));
+    assert(pollReply.preedit == "ni" && pollReply.preeditCursor == 2);
+    assert(client.hoverCandidate(
+        contextId, 7, ipc::CandidateHoverTarget::Candidate, 0, 1, &error));
+    // Legacy call forms without the optional error parameter still work.
+    assert(client.focusOut(contextId));
+    assert(client.destroyContext(contextId));
+    assert(error.kind == fcitx::IpcFailureKind::None);
+    server.shutdown();
+    assert(server.ok());
+}
+
+void testRemoteErrorsAndConnectionLifetime() {
+    std::vector<Step> steps;
+    steps.push_back(
+        replyStep(ipc::MessageType::Error,
+                  encodeError(ipc::IpcErrorCode::StaleCandidate,
+                              "\xe5\x80\x99\xe9\x80\x89\xe5\xb7\xb2\xe8\xbf\x87"
+                              "\xe6\x9c\x9f")));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    steps.push_back(replyStep(
+        ipc::MessageType::Error,
+        encodeError(ipc::IpcErrorCode::ContextNotFound, "unknown context")));
+    steps.push_back(replyStep(
+        ipc::MessageType::Error,
+        encodeError(ipc::IpcErrorCode::ContextNotFound, "unknown context")));
+    ScriptedPipeServer server(steps);
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+
+    auto error = sentinelError();
+    ipc::KeyReply reply;
+    assert(!client.candidateAction(1, 3, ipc::CandidateAction::Select, 0, reply,
+                                   &error));
+    assert(error.kind == fcitx::IpcFailureKind::Remote);
+    assert(error.code == ipc::IpcErrorCode::StaleCandidate);
+    assert(error.win32Error == ERROR_SUCCESS);
+    assert(error.message ==
+           "\xe5\x80\x99\xe9\x80\x89\xe5\xb7\xb2\xe8\xbf\x87\xe6\x9c\x9f");
+    // A business rejection like a stale candidate must not break the pipe.
+    assert(client.connected());
+    assert(client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::None);
+
+    assert(!client.focusIn(9, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Remote);
+    assert(error.code == ipc::IpcErrorCode::ContextNotFound);
+    assert(error.message == "unknown context");
+    assert(client.connected());
+
+    // Legacy call without an error output parameter still reports failure only.
+    assert(!client.hoverCandidate(9, 1, ipc::CandidateHoverTarget::Candidate, 0,
+                                  2));
+    assert(client.connected());
+    server.shutdown();
+    assert(server.ok());
+}
+
+void testInvalidErrorPayloadsAreProtocolErrors() {
+    std::vector<uint8_t> legacyPayload;
+    {
+        ipc::Writer writer;
+        writer.string("stale or invalid candidate action");
+        legacyPayload = writer.take();
+    }
+    std::vector<uint8_t> unknownCode;
+    {
+        ipc::Writer writer;
+        writer.u16(static_cast<uint16_t>(ipc::kLastIpcErrorCode) + 1);
+        writer.string("bogus");
+        unknownCode = writer.take();
+    }
+    std::vector<Step> steps;
+    steps.push_back(replyStep(ipc::MessageType::Error, legacyPayload));
+    steps.push_back(replyStep(ipc::MessageType::Error, {}));
+    steps.push_back(replyStep(ipc::MessageType::Error, unknownCode));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    ScriptedPipeServer server(steps);
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+
+    auto error = sentinelError();
+    for (int i = 0; i < 3; ++i) {
+        assert(!client.focusIn(1, &error));
+        assert(error.kind == fcitx::IpcFailureKind::Protocol);
+        assert(error.win32Error == ERROR_INVALID_DATA);
+        assert(error.code == ipc::IpcErrorCode::None);
+        assert(!error.message.empty());
+        assert(client.connected());
+    }
+    assert(client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::None);
+    server.shutdown();
+    assert(server.ok());
+}
+
+void testUnexpectedReplyTypesAreProtocolErrors() {
+    ipc::KeyReply keyReply;
+    std::vector<Step> steps;
+    // focusIn expects Ack, not KeyReply.
+    steps.push_back(
+        replyStep(ipc::MessageType::KeyReply, ipc::encodeKeyReply(keyReply)));
+    // key() expects KeyReply, not Ack.
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    // A bad payload for KeyReply is also a protocol error.
+    steps.push_back(
+        replyStep(ipc::MessageType::KeyReply, std::vector<uint8_t>{0}));
+    steps.push_back(replyStep(ipc::MessageType::Ack));
+    ScriptedPipeServer server(steps);
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+
+    auto error = sentinelError();
+    assert(!client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Protocol &&
+           error.win32Error == ERROR_INVALID_DATA);
+    assert(client.connected());
+
+    ipc::KeyReply reply;
+    assert(!client.key(1, false, 'A', 0, 0, 0, reply, 0, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Protocol);
+    assert(client.connected());
+
+    assert(!client.poll(1, reply, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Protocol);
+    assert(client.connected());
+
+    assert(client.focusIn(1, &error));
+    server.shutdown();
+    assert(server.ok());
+}
+
+void testReplyIdMismatchIsProtocolErrorAndClosesPipe() {
+    {
+        Step step = replyStep(ipc::MessageType::Ack);
+        step.wrongRequestId = true;
+        ScriptedPipeServer server({step});
+        fcitx::PipeClient client(server.name());
+        dial(server, client);
+        auto error = sentinelError();
+        assert(!client.focusIn(1, &error));
+        assert(error.kind == fcitx::IpcFailureKind::Protocol);
+        assert(error.win32Error == ERROR_INVALID_DATA);
+        assert(GetLastError() == ERROR_INVALID_DATA);
+        assert(!client.connected());
+        server.shutdown();
+    }
+    {
+        Step step = replyStep(ipc::MessageType::Ack);
+        step.wrongContextId = true;
+        ScriptedPipeServer server({step});
+        fcitx::PipeClient client(server.name());
+        dial(server, client);
+        auto error = sentinelError();
+        assert(!client.focusIn(5, &error));
+        assert(error.kind == fcitx::IpcFailureKind::Protocol);
+        assert(error.win32Error == ERROR_INVALID_DATA);
+        assert(GetLastError() == ERROR_INVALID_DATA);
+        assert(!client.connected());
+        server.shutdown();
+    }
+}
+
+void testTimeoutIsTransportError() {
+    Step step = replyStep(ipc::MessageType::Ack);
+    step.delayMs = 900;
+    ScriptedPipeServer server({step});
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+    auto error = sentinelError();
+    assert(!client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Transport);
+    assert(error.code == ipc::IpcErrorCode::None);
+    assert(error.win32Error == ERROR_SEM_TIMEOUT);
+    assert(GetLastError() == ERROR_SEM_TIMEOUT);
+    assert(!client.connected());
+    server.shutdown();
+}
+
+void testDisconnectIsTransportError() {
+    Step step;
+    step.kind = Step::Kind::DropConnection;
+    ScriptedPipeServer server({step});
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+    auto error = sentinelError();
+    assert(!client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Transport);
+    assert(error.code == ipc::IpcErrorCode::None);
+    assert(error.win32Error != ERROR_SUCCESS);
+    assert(error.win32Error == GetLastError());
+    assert(error.win32Error == ERROR_BROKEN_PIPE ||
+           error.win32Error == ERROR_PIPE_NOT_CONNECTED);
+    assert(!client.connected());
+    server.shutdown();
+}
+
+void testNotConnectedIsTransportError() {
+    const auto name = L"\\\\.\\pipe\\fcitx5-pipeclient-test-never-" +
+                      std::to_wstring(GetCurrentProcessId());
+    fcitx::PipeClient client(name);
+    auto error = sentinelError();
+    assert(!client.focusIn(1, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Transport);
+    assert(error.code == ipc::IpcErrorCode::None);
+    assert(error.win32Error == ERROR_PIPE_NOT_CONNECTED);
+    // Legacy call form remains usable.
+    assert(!client.focusIn(1));
+}
+
+} // namespace
+
+int main() {
+    testNormalRequests();
+    testRemoteErrorsAndConnectionLifetime();
+    testInvalidErrorPayloadsAreProtocolErrors();
+    testUnexpectedReplyTypesAreProtocolErrors();
+    testReplyIdMismatchIsProtocolErrorAndClosesPipe();
+    testTimeoutIsTransportError();
+    testDisconnectIsTransportError();
+    testNotConnectedIsTransportError();
+    return 0;
+}
