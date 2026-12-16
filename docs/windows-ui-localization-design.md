@@ -4,7 +4,7 @@
 
 ## 目标与选型
 
-Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale 1.92，覆盖 Settings、语言栏右键菜单、关于窗口以及错误/提示/无障碍文案。支持跟随系统、简体中文、繁体中文、英文、日语和韩语。
+Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale，覆盖 Settings、语言栏右键菜单、关于窗口以及错误/提示/无障碍文案。Boost.Locale 源码版本与实际使用的 Boost headers 保持一致，由 CMake 通过版本锁文件选择。支持跟随系统、简体中文、繁体中文、英文、日语和韩语。
 
 翻译源文件为 UTF-8 `.po`，运行时加载外置 `.mo`；代码中保留带上下文的英文原文，缺失译文自动回退英文。Core 的上游引擎沿用 libintl 与上游翻译目录。`win32/i18n/` 源码在 Core、TSF、Settings 三个工程中分别编译，不共享运行库二进制、C++ 对象或 locale 对象。
 
@@ -163,7 +163,7 @@ share/locale/ko/LC_MESSAGES/fcitx5-windows.mo
 
 ## 构建与部署
 
-- Boost.Locale 1.92 源码归档校验 SHA256，配套 Boost 1.92 便携头文件。三个工程各自构建消息、复数与 WinAPI 编码组件（无需 ICU 或 Boost.Thread），安装树包含 `licenses/Boost-1.92-LICENSE.txt`。
+- Boost.Locale 源码版本由 `cmake/native-boost-lock.json` 按已安装 Boost headers 的 `BOOST_VERSION` 选择；每个条目固定对应 boostorg/locale 官方 tag 与归档 SHA256。三个工程各自构建消息、复数与 WinAPI 编码组件（无需 ICU 或 Boost.Thread），安装树包含 `licenses/Boost-<version>-LICENSE.txt`。未登记的 Boost 版本直接报缺少 source lock，不会混用不匹配源码。
 - `scripts/update-translations.ps1` 更新 PO/POT（`-ExtractOnly` 仅更新 POT）；常规构建运行 `msgfmt --check` 编译 `.mo`，不修改源文件。
 - TSF 从 DLL 路径、Settings 从 EXE 路径定位安装树 `share/locale`，不依赖宿主 EXE 路径。语言切换属于运行配置变更，无需重新注册 DLL。
 
