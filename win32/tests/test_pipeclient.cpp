@@ -26,7 +26,9 @@ std::vector<uint8_t> encodeContextId(uint64_t contextId) {
 }
 
 std::vector<uint8_t> encodeError(ipc::IpcErrorCode code, std::string message) {
-    return ipc::encodeErrorReply({code, std::move(message)});
+    auto payload = ipc::encodeErrorReply({code, std::move(message)});
+    assert(payload.has_value());
+    return std::move(*payload);
 }
 
 struct Step {
@@ -274,6 +276,8 @@ void testRemoteErrorsAndConnectionLifetime() {
     assert(server.ok());
 }
 
+// Every malformed ErrorReply is a protocol violation, never a Remote error,
+// and closes the pipe. A fresh connection is used for each malformed payload.
 void testInvalidErrorPayloadsAreProtocolErrors() {
     std::vector<uint8_t> legacyPayload;
     {
@@ -288,64 +292,73 @@ void testInvalidErrorPayloadsAreProtocolErrors() {
         writer.string("bogus");
         unknownCode = writer.take();
     }
-    std::vector<Step> steps;
-    steps.push_back(replyStep(ipc::MessageType::Error, legacyPayload));
-    steps.push_back(replyStep(ipc::MessageType::Error, {}));
-    steps.push_back(replyStep(ipc::MessageType::Error, unknownCode));
-    steps.push_back(replyStep(ipc::MessageType::Ack));
-    ScriptedPipeServer server(steps);
-    fcitx::PipeClient client(server.name());
-    dial(server, client);
-
-    auto error = sentinelError();
-    for (int i = 0; i < 3; ++i) {
+    std::vector<uint8_t> noneCode;
+    {
+        ipc::Writer writer;
+        writer.u16(0);
+        writer.string("none");
+        noneCode = writer.take();
+    }
+    const std::vector<std::vector<uint8_t>> malformed{
+        legacyPayload, {}, unknownCode, noneCode};
+    for (const auto &payload : malformed) {
+        ScriptedPipeServer server(
+            {replyStep(ipc::MessageType::Error, payload)});
+        fcitx::PipeClient client(server.name());
+        dial(server, client);
+        auto error = sentinelError();
         assert(!client.focusIn(1, &error));
         assert(error.kind == fcitx::IpcFailureKind::Protocol);
-        assert(error.win32Error == ERROR_INVALID_DATA);
         assert(error.code == ipc::IpcErrorCode::None);
+        assert(error.win32Error == ERROR_INVALID_DATA);
         assert(!error.message.empty());
-        assert(client.connected());
+        assert(!client.connected());
+        server.shutdown();
+        assert(server.ok());
     }
-    assert(client.focusIn(1, &error));
-    assert(error.kind == fcitx::IpcFailureKind::None);
-    server.shutdown();
-    assert(server.ok());
 }
 
+// Unexpected reply types and bad payload decodes are protocol violations and
+// close the pipe; a fresh connection is used for each case.
 void testUnexpectedReplyTypesAreProtocolErrors() {
+    enum class Call { FocusIn, Key, Poll };
+    struct UnexpectedCase {
+        std::vector<Step> steps;
+        Call call;
+    };
     ipc::KeyReply keyReply;
-    std::vector<Step> steps;
-    // focusIn expects Ack, not KeyReply.
-    steps.push_back(
-        replyStep(ipc::MessageType::KeyReply, ipc::encodeKeyReply(keyReply)));
-    // key() expects KeyReply, not Ack.
-    steps.push_back(replyStep(ipc::MessageType::Ack));
-    // A bad payload for KeyReply is also a protocol error.
-    steps.push_back(
-        replyStep(ipc::MessageType::KeyReply, std::vector<uint8_t>{0}));
-    steps.push_back(replyStep(ipc::MessageType::Ack));
-    ScriptedPipeServer server(steps);
-    fcitx::PipeClient client(server.name());
-    dial(server, client);
-
-    auto error = sentinelError();
-    assert(!client.focusIn(1, &error));
-    assert(error.kind == fcitx::IpcFailureKind::Protocol &&
-           error.win32Error == ERROR_INVALID_DATA);
-    assert(client.connected());
-
-    ipc::KeyReply reply;
-    assert(!client.key(1, false, 'A', 0, 0, 0, reply, 0, &error));
-    assert(error.kind == fcitx::IpcFailureKind::Protocol);
-    assert(client.connected());
-
-    assert(!client.poll(1, reply, &error));
-    assert(error.kind == fcitx::IpcFailureKind::Protocol);
-    assert(client.connected());
-
-    assert(client.focusIn(1, &error));
-    server.shutdown();
-    assert(server.ok());
+    const std::vector<UnexpectedCase> cases{
+        {{replyStep(ipc::MessageType::KeyReply, ipc::encodeKeyReply(keyReply))},
+         Call::FocusIn},
+        {{replyStep(ipc::MessageType::Ack)}, Call::Key},
+        {{replyStep(ipc::MessageType::KeyReply, std::vector<uint8_t>{0})},
+         Call::Poll},
+    };
+    for (const auto &testCase : cases) {
+        ScriptedPipeServer server(testCase.steps);
+        fcitx::PipeClient client(server.name());
+        dial(server, client);
+        auto error = sentinelError();
+        ipc::KeyReply reply;
+        bool ok = false;
+        switch (testCase.call) {
+        case Call::FocusIn:
+            ok = client.focusIn(1, &error);
+            break;
+        case Call::Key:
+            ok = client.key(1, false, 'A', 0, 0, 0, reply, 0, &error);
+            break;
+        case Call::Poll:
+            ok = client.poll(1, reply, &error);
+            break;
+        }
+        assert(!ok);
+        assert(error.kind == fcitx::IpcFailureKind::Protocol &&
+               error.win32Error == ERROR_INVALID_DATA);
+        assert(!client.connected());
+        server.shutdown();
+        assert(server.ok());
+    }
 }
 
 void testReplyIdMismatchIsProtocolErrorAndClosesPipe() {

@@ -575,7 +575,7 @@ void WindowsPipeServer::runClient(HANDLE pipe, uint64_t clientId,
         }
         if (restricted &&
             (!authenticated || !ipc::restrictedRequestAllowed(request.type))) {
-            writeFrame(pipe, ipc::makeErrorResponse(
+            writeFrame(pipe, ipc::requireErrorResponse(
                                  request, ipc::IpcErrorCode::AccessDenied,
                                  "access denied"));
             break;
@@ -668,7 +668,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
           request.type == MessageType::PollState ||
           request.type == MessageType::GetStatusMenu) &&
          !request.payload.empty())) {
-        complete(pending, ipc::makeErrorResponse(
+        complete(pending, ipc::requireErrorResponse(
                               request, ipc::IpcErrorCode::InvalidRequest,
                               "invalid request"));
         return;
@@ -677,18 +677,20 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         request.type != MessageType::CreateContext &&
         !ipc::globalSettingsRequest(request.type)) {
         const auto owner = owners_.find(request.contextId);
-        if (owner == owners_.end()) {
-            complete(pending, ipc::makeErrorResponse(
-                                  request, ipc::IpcErrorCode::ContextNotFound,
-                                  "unknown context"));
-            return;
-        }
-        if (owner->second != clientId) {
-            diagnostic::coreLogger().event(diagnostic::Level::Warning,
-                                           "context_owner_rejected");
-            complete(pending, ipc::makeErrorResponse(
-                                  request, ipc::IpcErrorCode::ContextNotOwned,
-                                  "context belongs to another client"));
+        if (owner == owners_.end() || owner->second != clientId) {
+            // Do not disclose whether a Context ID exists: unseen and
+            // foreign-owned contexts are externally identical. Keep the
+            // distinction only in the internal diagnostic log.
+            diagnostic::coreLogger().event(
+                diagnostic::Level::Warning, "context_access_rejected",
+                {{"context", request.contextId},
+                 {"client", clientId},
+                 {"exists", owner != owners_.end()},
+                 {"foreign_owner",
+                  owner != owners_.end() && owner->second != clientId}});
+            complete(pending, ipc::requireErrorResponse(
+                                  request, ipc::IpcErrorCode::AccessDenied,
+                                  "context access denied"));
             return;
         }
     }
@@ -804,9 +806,9 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         if (!ipc::decodeMethodConfigRequest(request.payload, config) ||
             (request.type == MessageType::GetMethodConfig &&
              (config.revision || !config.values.empty()))) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid method config request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid method config request");
             break;
         }
         auto error = ipc::SettingsError::None;
@@ -839,9 +841,9 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         ipc::RenderChannelReply channelReply;
         if (!ipc::decodeRenderChannelRequest(request.payload, channelReq) ||
             !render_.attachChannel(clientId, channelReq, channelReply)) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid render channel request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid render channel request");
             break;
         }
         if (channelReply.available && focusedContext_ == request.contextId &&
@@ -925,9 +927,9 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                                          [clientId](const auto &owner) {
                                              return owner.second == clientId;
                                          }) >= 4)) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid create_context request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid create_context request");
             break;
         }
         const auto contextId = nextContextId_++;
@@ -947,7 +949,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
     case MessageType::FocusIn: {
         auto iter = contexts_.find(request.contextId);
         if (iter == contexts_.end()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFound, "unknown context");
         } else {
             if (focusedContext_ && statusMenus_.contains(focusedContext_))
@@ -964,7 +966,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
     case MessageType::FocusOut: {
         auto iter = contexts_.find(request.contextId);
         if (iter == contexts_.end()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFound, "unknown context");
         } else {
             statusMenus_.at(request.contextId)->release();
@@ -983,7 +985,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
     case MessageType::DestroyContext: {
         auto iter = contexts_.find(request.contextId);
         if (iter == contexts_.end()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFound, "unknown context");
         } else {
             if (iter->second->hasFocus()) {
@@ -1011,20 +1013,20 @@ void WindowsPipeServer::process(const ipc::Frame &request,
             !reader.u32(modifiers) || !reader.u32(time) ||
             !reader.u32(unicode) || unicode > 0x10ffff ||
             (unicode >= 0xd800 && unicode <= 0xdfff) || reader.remaining()) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid key request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid key request");
             break;
         }
         auto iter = contexts_.find(request.contextId);
         if (iter == contexts_.end()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFound, "unknown context");
             break;
         }
         auto &context = *iter->second;
         if (!context.hasFocus()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFocused,
                 "context is not focused");
             break;
@@ -1149,7 +1151,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         context.updateCandidateIdentity(identity);
         const auto list = context.inputPanel().candidateList();
         const auto reject = [&](ipc::IpcErrorCode code, const char *reason) {
-            response = ipc::makeErrorResponse(request, code, reason);
+            response = ipc::requireErrorResponse(request, code, reason);
         };
         const bool validPayload =
             reader.u64(generation) && reader.u8(action) &&
@@ -1218,21 +1220,21 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         if (!reader.u64(generation) || !reader.u8(rawTarget) ||
             !reader.u32(index) || !reader.u32(hoverSerial) ||
             reader.remaining()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::InvalidRequest,
                 "invalid hover candidate payload");
             break;
         }
         const auto target = static_cast<ipc::CandidateHoverTarget>(rawTarget);
         if (!ipc::validCandidateHoverTarget(target)) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid hover candidate target");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid hover candidate target");
             break;
         }
         if (target == ipc::CandidateHoverTarget::Candidate &&
             index >= ipc::kMaxCandidates) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::InvalidCandidate,
                 "invalid hover candidate index");
             break;
@@ -1262,14 +1264,14 @@ void WindowsPipeServer::process(const ipc::Frame &request,
     case MessageType::SetMode: {
         uint8_t enabled = 0;
         if (!reader.u8(enabled) || enabled > 1 || reader.remaining()) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid set mode request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid set mode request");
             break;
         }
         auto &context = *contexts_.at(request.contextId);
         if (!context.hasFocus()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFocused,
                 "context is not focused");
             break;
@@ -1286,7 +1288,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         auto &context = *contexts_.at(request.contextId);
         std::string id;
         if (!context.hasFocus()) {
-            response = ipc::makeErrorResponse(
+            response = ipc::requireErrorResponse(
                 request, ipc::IpcErrorCode::ContextNotFocused,
                 "context is not focused");
             break;
@@ -1294,9 +1296,9 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         const bool invalidId = request.type == MessageType::SelectInputMethod &&
                                (!reader.string(id) || !ipc::validMethodId(id));
         if (invalidId || reader.remaining()) {
-            response = ipc::makeErrorResponse(request,
-                                              ipc::IpcErrorCode::InvalidRequest,
-                                              "invalid input method request");
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid input method request");
             break;
         }
         context.takeCommit();
@@ -1323,9 +1325,9 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         break;
     }
     default:
-        response = ipc::makeErrorResponse(request,
-                                          ipc::IpcErrorCode::UnsupportedMessage,
-                                          "unsupported message");
+        response = ipc::requireErrorResponse(
+            request, ipc::IpcErrorCode::UnsupportedMessage,
+            "unsupported message");
         break;
     }
     complete(pending, std::move(response));

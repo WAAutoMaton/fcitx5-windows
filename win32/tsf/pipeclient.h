@@ -109,8 +109,10 @@ class PipeClient {
     bool request(ipc::MessageType type, uint64_t contextId,
                  const std::vector<uint8_t> &payload, ipc::Frame &response,
                  IpcError *error);
-    // Marks an unexpected reply type or a failed payload decode as Protocol.
-    static bool rejectProtocol(IpcError *error, const char *message);
+    // Marks an unexpected reply type or a failed payload decode as Protocol
+    // and closes the pipe (see the connection policy in pipeclient.cpp).
+    bool rejectProtocol(IpcError *error, const char *message);
+    void closeOnProtocolViolation();
     bool readFrame(ipc::Frame &frame);
     bool writeFrame(const ipc::Frame &frame);
     win32::diagnostic::Logger *logger_ = nullptr;

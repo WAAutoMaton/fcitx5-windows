@@ -134,8 +134,8 @@ void checkRawErrorContract() {
     exchange(frame);
     require(frame.type == MessageType::Error && frame.requestId == 6 &&
                 ipc::decodeErrorReply(frame.payload, error) &&
-                error.code == ipc::IpcErrorCode::ContextNotFound,
-            "unknown context did not return ContextNotFound");
+                error.code == ipc::IpcErrorCode::AccessDenied,
+            "unknown context did not return generic AccessDenied");
     CloseHandle(pipe);
 }
 
@@ -326,16 +326,22 @@ int main(int argumentCount, char **arguments) {
         {
             namespace ipc = fcitx::win32::ipc;
             fcitx::IpcError error;
-            require(!second.setMode(context, false, unauthorized, &error) &&
-                        error.kind == fcitx::IpcFailureKind::Remote &&
-                        error.code == ipc::IpcErrorCode::ContextNotOwned,
-                    "foreign context did not return ContextNotOwned");
+            const std::string foreignMessage = [&] {
+                require(!second.setMode(context, false, unauthorized, &error),
+                        "cross-connection context access allowed");
+                require(error.kind == fcitx::IpcFailureKind::Remote &&
+                            error.code == ipc::IpcErrorCode::AccessDenied,
+                        "foreign context denial differs from generic "
+                        "AccessDenied");
+                return error.message;
+            }();
             require(client.connected() && second.connected(),
                     "context ownership error disconnected the pipe");
             require(!client.focusIn(0xffffffffffffULL, &error) &&
                         error.kind == fcitx::IpcFailureKind::Remote &&
-                        error.code == ipc::IpcErrorCode::ContextNotFound,
-                    "unknown context did not return ContextNotFound");
+                        error.code == ipc::IpcErrorCode::AccessDenied &&
+                        error.message == foreignMessage,
+                    "unknown context denial is externally distinguishable");
             require(client.connected(),
                     "unknown context disconnected the pipe");
             fcitx::PipeClient::KeyReply keyReply;

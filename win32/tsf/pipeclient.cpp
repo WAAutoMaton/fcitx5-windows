@@ -231,7 +231,6 @@ bool PipeClient::createContext(uint64_t capabilities, uint64_t &contextId,
     uint64_t result = 0;
     if (!reader.u64(result) || !result || result != response.contextId ||
         reader.remaining()) {
-        disconnect();
         return rejectProtocol(error, "invalid create_context reply payload");
     }
     contextId = result;
@@ -609,6 +608,12 @@ bool PipeClient::hostCommand(ipc::MessageType command, DWORD &error,
     return true;
 }
 
+// Connection policy (applies to every request):
+//   Transport failure          -> close pipe; preserve raw Win32 error.
+//   Protocol violation         -> close pipe; ERROR_INVALID_DATA, never Remote.
+//   Remote Error (well-formed) -> keep pipe open; business rejection only.
+// A malformed ErrorReply is a protocol violation, not a remote business
+// error, so it follows the protocol policy and must not be reported as Remote.
 bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
                          const std::vector<uint8_t> &payload,
                          ipc::Frame &response, IpcError *error) {
@@ -661,8 +666,7 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
                             {"payload_bytes", payload.size()},
                             {"error", ERROR_INVALID_DATA},
                             {"elapsed_ms", GetTickCount64() - started}});
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
+        closeOnProtocolViolation();
         setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA,
                    "reply request/context id mismatch");
         SetLastError(ERROR_INVALID_DATA);
@@ -671,10 +675,13 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
     if (response.type == ipc::MessageType::Error) {
         ipc::ErrorReply remote;
         if (!ipc::decodeErrorReply(response.payload, remote)) {
+            closeOnProtocolViolation();
             setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA,
                        "invalid error reply payload");
             return false;
         }
+        // Well-formed remote errors are business rejections: keep the pipe
+        // open so the caller can continue issuing requests.
         if (error) {
             error->kind = IpcFailureKind::Remote;
             error->code = remote.code;
@@ -709,8 +716,16 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
 }
 
 bool PipeClient::rejectProtocol(IpcError *error, const char *message) {
+    closeOnProtocolViolation();
     setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA, message);
     return false;
+}
+
+void PipeClient::closeOnProtocolViolation() {
+    if (connected()) {
+        CloseHandle(pipe_);
+        pipe_ = INVALID_HANDLE_VALUE;
+    }
 }
 
 bool PipeClient::readFrame(ipc::Frame &frame) {

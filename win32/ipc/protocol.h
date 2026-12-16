@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -483,12 +485,21 @@ struct ErrorReply {
 
 constexpr size_t kMaxErrorMessageLength = 4096;
 
-inline std::vector<uint8_t> encodeErrorReply(const ErrorReply &reply) {
+// Encode and decode enforce the same contract: a non-None, known error code
+// and a message within kMaxErrorMessageLength. Empty messages are allowed.
+// Failure is explicit so callers never emit a payload the decoder rejects.
+inline std::optional<std::vector<uint8_t>>
+encodeErrorReply(const ErrorReply &reply) {
+    if (!validIpcErrorCode(reply.code) ||
+        reply.message.size() > kMaxErrorMessageLength) {
+        return std::nullopt;
+    }
     Writer writer;
     writer.u16(static_cast<uint16_t>(reply.code));
     writer.string(reply.message);
     return writer.take();
 }
+
 inline bool decodeErrorReply(const std::vector<uint8_t> &payload,
                              ErrorReply &reply) {
     Reader reader(payload.data(), payload.size());
@@ -507,14 +518,34 @@ inline bool decodeErrorReply(const std::vector<uint8_t> &payload,
     return true;
 }
 
-inline Frame makeErrorResponse(const Frame &request, IpcErrorCode code,
-                               std::string_view message) {
+// Returns std::nullopt only for an invalid code or an oversized message; all
+// in-tree callers use short literals and valid codes, so creation cannot fail.
+inline std::optional<Frame> makeErrorResponse(const Frame &request,
+                                              IpcErrorCode code,
+                                              std::string_view message) {
+    auto payload = encodeErrorReply({code, std::string(message)});
+    if (!payload) {
+        return std::nullopt;
+    }
     Frame response;
     response.type = MessageType::Error;
     response.requestId = request.requestId;
     response.contextId = request.contextId;
-    response.payload = encodeErrorReply({code, std::string(message)});
+    response.payload = std::move(*payload);
     return response;
+}
+
+// Call-site helper for guaranteed-valid literal arguments: makes the failure
+// of makeErrorResponse explicit instead of silently dereferencing nullopt.
+inline Frame requireErrorResponse(const Frame &request, IpcErrorCode code,
+                                  std::string_view message) {
+    auto response = makeErrorResponse(request, code, message);
+    if (!response) {
+        // Invalid code or oversized literal is a programming error, not a
+        // runtime condition; callers must fix the constant at the call site.
+        std::abort();
+    }
+    return std::move(*response);
 }
 
 inline std::vector<uint8_t> encodeSettings(const PinyinSettings &settings) {

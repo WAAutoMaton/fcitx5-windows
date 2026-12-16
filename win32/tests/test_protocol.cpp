@@ -5,6 +5,14 @@
 
 using namespace fcitx::win32::ipc;
 
+namespace {
+std::vector<uint8_t> mustEncode(const ErrorReply &reply) {
+    auto payload = encodeErrorReply(reply);
+    assert(payload.has_value());
+    return std::move(*payload);
+}
+} // namespace
+
 int main() {
     Frame wideIds;
     wideIds.type = MessageType::KeyDown;
@@ -31,14 +39,14 @@ int main() {
         assert(validIpcErrorCode(code));
         ErrorReply original{code, "message text"};
         ErrorReply decoded;
-        assert(decodeErrorReply(encodeErrorReply(original), decoded));
+        assert(decodeErrorReply(mustEncode(original), decoded));
         assert(decoded.code == code && decoded.message == original.message);
     }
     assert(!validIpcErrorCode(IpcErrorCode::None));
     {
         ErrorReply empty{IpcErrorCode::ContextNotFound, ""};
         ErrorReply decoded;
-        assert(decodeErrorReply(encodeErrorReply(empty), decoded));
+        assert(decodeErrorReply(mustEncode(empty), decoded));
         assert(decoded.code == IpcErrorCode::ContextNotFound &&
                decoded.message.empty());
     }
@@ -48,7 +56,7 @@ int main() {
             "\xe8\xaf\x8d\xe7\xb4\xa2\xe5\xbc\x95";
         ErrorReply original{IpcErrorCode::InvalidCandidate, chinese};
         ErrorReply decoded;
-        assert(decodeErrorReply(encodeErrorReply(original), decoded));
+        assert(decodeErrorReply(mustEncode(original), decoded));
         assert(decoded.code == IpcErrorCode::InvalidCandidate &&
                decoded.message == chinese);
     }
@@ -56,21 +64,31 @@ int main() {
         ErrorReply atLimit{IpcErrorCode::InternalError,
                            std::string(kMaxErrorMessageLength, 'x')};
         ErrorReply decoded;
-        assert(decodeErrorReply(encodeErrorReply(atLimit), decoded));
+        assert(decodeErrorReply(mustEncode(atLimit), decoded));
         assert(decoded.message.size() == kMaxErrorMessageLength);
     }
     {
         ErrorReply tooLong{IpcErrorCode::InternalError,
                            std::string(kMaxErrorMessageLength + 1, 'y')};
-        const auto payload = encodeErrorReply(tooLong);
-        ErrorReply sentinel{IpcErrorCode::AccessDenied, "keep-me"};
-        assert(!decodeErrorReply(payload, sentinel));
-        assert(sentinel.code == IpcErrorCode::AccessDenied &&
-               sentinel.message == "keep-me");
+        assert(!encodeErrorReply(tooLong).has_value());
+    }
+    {
+        // Encoding and decoding enforce the same contract.
+        assert(!encodeErrorReply({IpcErrorCode::None, "no code"}).has_value());
+        assert(!encodeErrorReply({static_cast<IpcErrorCode>(0xffff), "unknown"})
+                    .has_value());
+        assert(!encodeErrorReply({IpcErrorCode::InvalidRequest,
+                                  std::string(kMaxErrorMessageLength + 1, 'z')})
+                    .has_value());
+        // Empty messages remain intentionally supported.
+        const auto empty = encodeErrorReply({IpcErrorCode::InvalidRequest, ""});
+        assert(empty.has_value());
+        ErrorReply decoded;
+        assert(decodeErrorReply(*empty, decoded) && decoded.message.empty());
     }
     {
         ErrorReply original{IpcErrorCode::InvalidRequest, "truncated"};
-        auto payload = encodeErrorReply(original);
+        auto payload = mustEncode(original);
         ErrorReply sentinel{IpcErrorCode::AccessDenied, "keep-me"};
         auto truncated = payload;
         truncated.pop_back();
@@ -109,13 +127,24 @@ int main() {
         request.contextId = 0x99aabbccddeeff00ULL;
         const auto response = makeErrorResponse(
             request, IpcErrorCode::ContextNotFound, "unknown context");
-        assert(response.type == MessageType::Error &&
-               response.requestId == request.requestId &&
-               response.contextId == request.contextId);
+        assert(response.has_value());
+        assert(response->type == MessageType::Error &&
+               response->requestId == request.requestId &&
+               response->contextId == request.contextId);
         ErrorReply decoded;
-        assert(decodeErrorReply(response.payload, decoded) &&
+        assert(decodeErrorReply(response->payload, decoded) &&
                decoded.code == IpcErrorCode::ContextNotFound &&
                decoded.message == "unknown context");
+        assert(
+            !makeErrorResponse(request, IpcErrorCode::None, "bad").has_value());
+        assert(!makeErrorResponse(request, IpcErrorCode::InvalidRequest,
+                                  std::string(kMaxErrorMessageLength + 1, 'q'))
+                    .has_value());
+        // The checked helper succeeds for the valid literal call sites.
+        const auto checked = requireErrorResponse(
+            request, IpcErrorCode::AccessDenied, "access denied");
+        assert(checked.requestId == request.requestId &&
+               checked.contextId == request.contextId);
     }
     assert(hostCommand(MessageType::OpenUserDataFolder));
     assert(hostCommand(MessageType::RestartServices));
