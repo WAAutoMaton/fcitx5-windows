@@ -161,13 +161,22 @@ inline ReadResult waitRead(HANDLE pipe, void *buffer, DWORD size,
         SetLastError(ERROR_SEM_TIMEOUT);
         return ReadResult::TimedOut;
     }
-    // The OVERLAPPED structure is reused between the two reads of one frame;
-    // reset all fields except the event before issuing the next operation.
-    operation.Internal = 0;
-    operation.InternalHigh = 0;
+    // Reuse of this OVERLAPPED is safe: waitRead returns only after the
+    // previous operation has completed (including after CancelIoEx, where
+    // GetOverlappedResult(..., TRUE) is called). Internal/InternalHigh belong
+    // to the I/O subsystem and must not be touched by application code. For a
+    // pending operation Windows resets hEvent to nonsignaled when ReadFile is
+    // issued; for an immediate completion we never wait on the event.
     operation.Offset = 0;
     operation.OffsetHigh = 0;
     DWORD bytesRead = 0;
+    // Pass the byte count pointer deliberately. The current ReadFile docs
+    // recommend NULL for asynchronous handles, but the official "Named Pipe
+    // Server Using Overlapped I/O" sample passes it and relies on it for
+    // synchronous completion. This project targets Windows 10 1809+ / Windows
+    // 11; on those systems an operation that completes before ReadFile returns
+    // reports its byte count here. GetOverlappedResult is only valid for
+    // pending operations and must not be used for synchronous completions.
     if (Io::readFile(pipe, buffer, size, &bytesRead, &operation)) {
         // ReadFile already finished before returning it. Per the documented
         // overlapped state machine, the byte count is returned by ReadFile

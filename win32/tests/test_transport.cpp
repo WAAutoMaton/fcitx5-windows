@@ -67,12 +67,15 @@ void writeRaw(HANDLE pipe, const std::vector<uint8_t> &bytes) {
     OVERLAPPED op{};
     op.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     assert(op.hEvent);
-    const auto ok = WriteFile(pipe, bytes.data(), static_cast<DWORD>(bytes.size()),
-                              nullptr, &op);
+    const DWORD expected = static_cast<DWORD>(bytes.size());
+    DWORD transferred = 0;
+    BOOL ok = WriteFile(pipe, bytes.data(), expected, &transferred, &op);
     if (!ok) {
         assert(GetLastError() == ERROR_IO_PENDING);
-        assert(GetOverlappedResult(pipe, &op, nullptr, TRUE));
+        ok = GetOverlappedResult(pipe, &op, &transferred, TRUE);
     }
+    assert(ok);
+    assert(transferred == expected);
     CloseHandle(op.hEvent);
 }
 
