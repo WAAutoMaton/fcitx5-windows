@@ -61,6 +61,26 @@ jobs:
           )
           Add-Content $env:GITHUB_PATH 'C:/msys64/clang64/bin'
 
+      - name: Report installed Boost and selected Boost.Locale source
+        shell: pwsh
+        run: |
+          $versionHeader = 'C:/msys64/clang64/include/boost/version.hpp'
+          if (!(Test-Path -LiteralPath $versionHeader -PathType Leaf)) {
+            throw "MSYS2 Boost version.hpp not found: $versionHeader"
+          }
+          $boostVersion = Select-String -LiteralPath $versionHeader -Pattern '^#define BOOST_VERSION (\d+)$'
+          if (!$boostVersion) { throw "BOOST_VERSION not found in $versionHeader" }
+          $macro = [int]$boostVersion.Matches[0].Groups[1].Value
+          $locked = Get-Content 'cmake/native-boost-lock.json' -Raw | ConvertFrom-Json
+          $entry = @($locked.entries | Where-Object { [int]$_.boostVersionMacro -eq $macro })
+          if ($entry.Count -ne 1) {
+            throw "No Boost.Locale source lock entry for BOOST_VERSION $macro"
+          }
+          "Installed Boost headers: $versionHeader" | Write-Host
+          "BOOST_VERSION: $macro ($($entry[0].boostVersion))" | Write-Host
+          "Boost.Locale source tag: $($entry[0].localeTag)" | Write-Host
+          "Boost.Locale SHA256: $($entry[0].sha256)" | Write-Host
+
       - name: Read locked data metadata
         id: data-lock
         shell: pwsh
@@ -421,6 +441,28 @@ jobs:
           }
           "$env:MSYS2_LOCATION/clangarm64/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "MSYS2_ROOT=$env:MSYS2_LOCATION" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Report installed ARM64 Boost and selected Boost.Locale source
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $versionHeader = Join-Path $env:MSYS2_LOCATION 'clangarm64/include/boost/version.hpp'
+          if (!(Test-Path -LiteralPath $versionHeader -PathType Leaf)) {
+            throw "MSYS2 Boost version.hpp not found: $versionHeader"
+          }
+          $boostVersion = Select-String -LiteralPath $versionHeader -Pattern '^#define BOOST_VERSION (\d+)$'
+          if (!$boostVersion) { throw "BOOST_VERSION not found in $versionHeader" }
+          $macro = [int]$boostVersion.Matches[0].Groups[1].Value
+          $locked = Get-Content 'cmake/native-boost-lock.json' -Raw | ConvertFrom-Json
+          $entry = @($locked.entries | Where-Object { [int]$_.boostVersionMacro -eq $macro })
+          if ($entry.Count -ne 1) {
+            throw "No Boost.Locale source lock entry for BOOST_VERSION $macro"
+          }
+          "Installed ARM64 Boost headers: $versionHeader" | Write-Host
+          "BOOST_VERSION: $macro ($($entry[0].boostVersion))" | Write-Host
+          "Boost.Locale source tag: $($entry[0].localeTag)" | Write-Host
+          "Boost.Locale SHA256: $($entry[0].sha256)" | Write-Host
 
       - name: Verify native ARM64 SVG tooling
         shell: pwsh
