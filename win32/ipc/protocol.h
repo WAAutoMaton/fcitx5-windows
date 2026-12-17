@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,7 +13,9 @@
 namespace fcitx::win32::ipc {
 
 constexpr uint32_t kMagic = 0x46574358;
-constexpr uint16_t kVersion = 19;
+// Bumped from 19: MessageType::Error now carries a structured ErrorReply
+// payload instead of a plain string (or no payload at all).
+constexpr uint16_t kVersion = 20;
 constexpr uint32_t kMaxPayloadSize = 1024 * 1024;
 constexpr size_t kHeaderSize = 28;
 
@@ -208,8 +212,7 @@ constexpr bool globalSettingsRequest(MessageType type) {
            type == MessageType::GetSettings ||
            type == MessageType::SetSettings ||
            type == MessageType::GetDictionaries ||
-           type == MessageType::GetPlugins ||
-           type == MessageType::GetSkins ||
+           type == MessageType::GetPlugins || type == MessageType::GetSkins ||
            type == MessageType::GetInputMethods ||
            type == MessageType::SetInputMethods ||
            type == MessageType::GetMethodConfig ||
@@ -451,6 +454,99 @@ class Reader {
     size_t size_;
     size_t offset_ = 0;
 };
+
+// Codes carried by MessageType::Error frames. Only codes with real producers
+// are defined; structured business replies keep using SettingsError /
+// StatusMenuError in their own reply types.
+enum class IpcErrorCode : uint16_t {
+    None = 0,
+    InvalidRequest,
+    ContextNotFound,
+    ContextNotOwned,
+    ContextNotFocused,
+    StaleCandidate,
+    InvalidCandidate,
+    InternalError,
+    AccessDenied,
+    UnsupportedMessage,
+};
+
+constexpr IpcErrorCode kLastIpcErrorCode = IpcErrorCode::UnsupportedMessage;
+constexpr bool validIpcErrorCode(IpcErrorCode code) {
+    const auto value = static_cast<uint16_t>(code);
+    return value != static_cast<uint16_t>(IpcErrorCode::None) &&
+           value <= static_cast<uint16_t>(kLastIpcErrorCode);
+}
+
+struct ErrorReply {
+    IpcErrorCode code = IpcErrorCode::None;
+    std::string message;
+};
+
+constexpr size_t kMaxErrorMessageLength = 4096;
+
+// Encode and decode enforce the same contract: a non-None, known error code
+// and a message within kMaxErrorMessageLength. Empty messages are allowed.
+// Failure is explicit so callers never emit a payload the decoder rejects.
+inline std::optional<std::vector<uint8_t>>
+encodeErrorReply(const ErrorReply &reply) {
+    if (!validIpcErrorCode(reply.code) ||
+        reply.message.size() > kMaxErrorMessageLength) {
+        return std::nullopt;
+    }
+    Writer writer;
+    writer.u16(static_cast<uint16_t>(reply.code));
+    writer.string(reply.message);
+    return writer.take();
+}
+
+inline bool decodeErrorReply(const std::vector<uint8_t> &payload,
+                             ErrorReply &reply) {
+    Reader reader(payload.data(), payload.size());
+    uint16_t rawCode = 0;
+    ErrorReply result;
+    if (!reader.u16(rawCode) ||
+        !reader.string(result.message, kMaxErrorMessageLength) ||
+        reader.remaining()) {
+        return false;
+    }
+    result.code = static_cast<IpcErrorCode>(rawCode);
+    if (!validIpcErrorCode(result.code)) {
+        return false;
+    }
+    reply = std::move(result);
+    return true;
+}
+
+// Returns std::nullopt only for an invalid code or an oversized message; all
+// in-tree callers use short literals and valid codes, so creation cannot fail.
+inline std::optional<Frame> makeErrorResponse(const Frame &request,
+                                              IpcErrorCode code,
+                                              std::string_view message) {
+    auto payload = encodeErrorReply({code, std::string(message)});
+    if (!payload) {
+        return std::nullopt;
+    }
+    Frame response;
+    response.type = MessageType::Error;
+    response.requestId = request.requestId;
+    response.contextId = request.contextId;
+    response.payload = std::move(*payload);
+    return response;
+}
+
+// Call-site helper for guaranteed-valid literal arguments: makes the failure
+// of makeErrorResponse explicit instead of silently dereferencing nullopt.
+inline Frame requireErrorResponse(const Frame &request, IpcErrorCode code,
+                                  std::string_view message) {
+    auto response = makeErrorResponse(request, code, message);
+    if (!response) {
+        // Invalid code or oversized literal is a programming error, not a
+        // runtime condition; callers must fix the constant at the call site.
+        std::abort();
+    }
+    return std::move(*response);
+}
 
 inline std::vector<uint8_t> encodeSettings(const PinyinSettings &settings) {
     Writer writer;
@@ -736,8 +832,7 @@ inline bool decodeSkinsReply(const std::vector<uint8_t> &payload,
             source > static_cast<uint8_t>(SkinSource::User) ||
             !reader.u8(status) ||
             status > static_cast<uint8_t>(SkinStatus::Invalid) ||
-            !reader.u8(dual) || dual > 1 ||
-            !reader.string(skin.error, 1024)) {
+            !reader.u8(dual) || dual > 1 || !reader.string(skin.error, 1024)) {
             return false;
         }
         skin.source = static_cast<SkinSource>(source);
