@@ -31,6 +31,10 @@ struct IpcError {
 class PipeClient {
   public:
     using KeyReply = ipc::KeyReply;
+    // Deterministic concurrency tests hold mutex_ to simulate an in-flight
+    // request and verify closeOnProtocolViolation() waits for it before
+    // closing the pipe handle.
+    friend class PipeClientTestAccessor;
 
     explicit PipeClient(std::wstring name = {}, ipc::SandboxieApi sandbox = {},
                         win32::diagnostic::Logger *logger = nullptr)
@@ -111,8 +115,12 @@ class PipeClient {
                  IpcError *error);
     // Marks an unexpected reply type or a failed payload decode as Protocol
     // and closes the pipe (see the connection policy in pipeclient.cpp).
+    // Called from outside request(), so it takes mutex_ before closing.
     bool rejectProtocol(IpcError *error, const char *message);
     void closeOnProtocolViolation();
+    // Closes pipe_ without touching mutex_; the caller must already hold
+    // mutex_ (request()/connect()/disconnect() call this while locked).
+    void closePipeLocked();
     bool readFrame(ipc::Frame &frame);
     bool writeFrame(const ipc::Frame &frame);
     win32::diagnostic::Logger *logger_ = nullptr;

@@ -119,16 +119,14 @@ bool PipeClient::connect() {
     if (sandbox_.hostOnly() && (!GetNamedPipeServerProcessId(pipe_, &server) ||
                                 !sandbox_.acceptsServer(server))) {
         connectionError_ = ERROR_ACCESS_DENIED;
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
+        closePipeLocked();
         OutputDebugStringW(
             L"Fcitx5: refusing sandboxed or unknown Pipe server.\n");
         return false;
     }
     DWORD mode = PIPE_READMODE_MESSAGE;
     const auto fail = [this](DWORD error) {
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
+        closePipeLocked();
         connectionError_ = error;
         return false;
     };
@@ -207,8 +205,7 @@ void PipeClient::disconnect() {
     if (connected()) {
         if (logger_)
             logger_->event(win32::diagnostic::Level::Info, "pipe_disconnect");
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
+        closePipeLocked();
     }
 }
 
@@ -566,9 +563,15 @@ bool PipeClient::setSettings(const ipc::PinyinSettings &settings,
 
 bool PipeClient::openSettings(ipc::SettingsReply &reply, IpcError *error) {
     ULONG server = 0;
-    if (connected() && GetNamedPipeServerProcessId(pipe_, &server)) {
-        AllowSetForegroundWindow(server);
+    {
+        // Snapshot the server PID under mutex_: reading pipe_ here while
+        // another thread could be closing it is a handle-lifetime race.
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (connected())
+            GetNamedPipeServerProcessId(pipe_, &server);
     }
+    if (server)
+        AllowSetForegroundWindow(server);
     ipc::Frame response;
     if (!request(ipc::MessageType::OpenSettings, 0, {}, response, error)) {
         return false;
@@ -590,7 +593,12 @@ bool PipeClient::hostCommand(ipc::MessageType command, DWORD &error,
         return false;
     }
     ULONG server = 0;
-    if (connected() && GetNamedPipeServerProcessId(pipe_, &server))
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (connected())
+            GetNamedPipeServerProcessId(pipe_, &server);
+    }
+    if (server)
         AllowSetForegroundWindow(server);
     ipc::Frame response;
     if (!request(command, 0, {}, response, ipcError)) {
@@ -645,8 +653,7 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
                             {"payload_bytes", payload.size()},
                             {"error", errorCode},
                             {"elapsed_ms", GetTickCount64() - started}});
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
+        closePipeLocked();
         setFailure(error, IpcFailureKind::Transport, errorCode,
                    "pipe I/O failed");
         SetLastError(errorCode);
@@ -666,7 +673,7 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
                             {"payload_bytes", payload.size()},
                             {"error", ERROR_INVALID_DATA},
                             {"elapsed_ms", GetTickCount64() - started}});
-        closeOnProtocolViolation();
+        closePipeLocked();
         setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA,
                    "reply request/context id mismatch");
         SetLastError(ERROR_INVALID_DATA);
@@ -675,9 +682,10 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
     if (response.type == ipc::MessageType::Error) {
         ipc::ErrorReply remote;
         if (!ipc::decodeErrorReply(response.payload, remote)) {
-            closeOnProtocolViolation();
+            closePipeLocked();
             setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA,
                        "invalid error reply payload");
+            SetLastError(ERROR_INVALID_DATA);
             return false;
         }
         // Well-formed remote errors are business rejections: keep the pipe
@@ -718,10 +726,23 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
 bool PipeClient::rejectProtocol(IpcError *error, const char *message) {
     closeOnProtocolViolation();
     setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA, message);
+    SetLastError(ERROR_INVALID_DATA);
     return false;
 }
 
 void PipeClient::closeOnProtocolViolation() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    closePipeLocked();
+}
+
+// Requires mutex_ held by the caller. Closing a HANDLE while another thread is
+// in the middle of ReadFile/WriteFile on it is a race: the I/O may be cancelled
+// mid-transfer and a concurrent request may then reuse a pipe_ that was just
+// closed. Every pipe lifecycle transition (connect/disconnect/request failure/
+// protocol violation) therefore happens under mutex_; the one caller that must
+// take the lock itself is closeOnProtocolViolation(), which runs outside
+// request() and uses closePipeLocked() only after locking.
+void PipeClient::closePipeLocked() {
     if (connected()) {
         CloseHandle(pipe_);
         pipe_ = INVALID_HANDLE_VALUE;

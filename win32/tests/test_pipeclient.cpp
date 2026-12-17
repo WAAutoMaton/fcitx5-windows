@@ -3,11 +3,31 @@
 
 #include <atomic>
 #include <cassert>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace ipc = fcitx::win32::ipc;
+
+namespace fcitx {
+// Deterministic concurrency probe: holds PipeClient::mutex_ to simulate an
+// in-flight request (which owns the lock for the whole write/read I/O) and
+// lets a test verify that closeOnProtocolViolation() blocks instead of closing
+// the pipe handle under the request's feet. Friend of PipeClient.
+class PipeClientTestAccessor {
+  public:
+    static void holdMutex(fcitx::PipeClient &client,
+                          std::unique_lock<std::mutex> &held) {
+        held = std::unique_lock<std::mutex>(client.mutex_);
+    }
+    // Simulates the outside-lock protocol-violation close that the public API
+    // paths call after request() returns and the reply validation fails.
+    static void closeOnViolation(fcitx::PipeClient &client) {
+        client.closeOnProtocolViolation();
+    }
+};
+} // namespace fcitx
 
 namespace {
 
@@ -311,6 +331,7 @@ void testInvalidErrorPayloadsAreProtocolErrors() {
         assert(error.kind == fcitx::IpcFailureKind::Protocol);
         assert(error.code == ipc::IpcErrorCode::None);
         assert(error.win32Error == ERROR_INVALID_DATA);
+        assert(GetLastError() == ERROR_INVALID_DATA);
         assert(!error.message.empty());
         assert(!client.connected());
         server.shutdown();
@@ -355,6 +376,7 @@ void testUnexpectedReplyTypesAreProtocolErrors() {
         assert(!ok);
         assert(error.kind == fcitx::IpcFailureKind::Protocol &&
                error.win32Error == ERROR_INVALID_DATA);
+        assert(GetLastError() == ERROR_INVALID_DATA);
         assert(!client.connected());
         server.shutdown();
         assert(server.ok());
@@ -439,6 +461,73 @@ void testNotConnectedIsTransportError() {
     assert(!client.focusIn(1));
 }
 
+// Deterministic handle-lifecycle test: while a simulated in-flight request
+// holds mutex_ (as request() does for its whole write/read I/O), a protocol
+// violation close must block until the lock is released, and must not close
+// the pipe handle in the middle of the request. This exercises the exact
+// race between request() releasing the lock and the public API's reply
+// validation calling closeOnProtocolViolation(). The server script is empty:
+// no request is ever sent through request(), the connection is used only to
+// provide a live pipe for the handshake and is then abandoned deliberately.
+void testConcurrentProtocolViolationWaitsForInFlightRequest() {
+    ScriptedPipeServer server({});
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+    assert(client.connected());
+
+    std::unique_lock<std::mutex> held;
+    fcitx::PipeClientTestAccessor::holdMutex(client, held);
+    assert(held.owns_lock());
+
+    std::atomic<bool> closeReturned{false};
+    std::thread closer([&] {
+        fcitx::PipeClientTestAccessor::closeOnViolation(client);
+        closeReturned.store(true);
+    });
+
+    // The closer must be blocked on mutex_ while the "request" owns it; the
+    // pipe handle must still be open and unchanged.
+    Sleep(150);
+    assert(!closeReturned.load());
+    assert(client.connected());
+
+    // Releasing the simulated request lets the close proceed.
+    held.unlock();
+    for (int i = 0; i < 200 && !closeReturned.load(); ++i)
+        Sleep(10);
+    assert(closeReturned.load());
+    assert(!client.connected());
+    closer.join();
+    server.shutdown();
+    assert(server.ok());
+}
+
+// After a protocol violation the connection is untrusted: the next request
+// must fail with Transport/not-connected and must not reuse the closed pipe.
+// The server has a single scripted step (the bad poll payload); after the
+// client closes the pipe the server's loop ends normally, so ok() holds.
+void testProtocolViolationLeavesConnectionUntrusted() {
+    ScriptedPipeServer server(
+        {replyStep(ipc::MessageType::KeyReply, std::vector<uint8_t>{0})});
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+
+    auto error = sentinelError();
+    ipc::KeyReply reply;
+    assert(!client.poll(1, reply, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Protocol);
+    assert(error.win32Error == ERROR_INVALID_DATA);
+    assert(!client.connected());
+
+    // Subsequent requests must fail fast as not connected, not reuse the pipe.
+    assert(!client.poll(1, reply, &error));
+    assert(error.kind == fcitx::IpcFailureKind::Transport);
+    assert(error.win32Error == ERROR_PIPE_NOT_CONNECTED);
+    assert(!client.connected());
+    server.shutdown();
+    assert(server.ok());
+}
+
 } // namespace
 
 int main() {
@@ -450,5 +539,7 @@ int main() {
     testTimeoutIsTransportError();
     testDisconnectIsTransportError();
     testNotConnectedIsTransportError();
+    testConcurrentProtocolViolationWaitsForInFlightRequest();
+    testProtocolViolationLeavesConnectionUntrusted();
     return 0;
 }
