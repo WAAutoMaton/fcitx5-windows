@@ -4,7 +4,7 @@
 
 ## 目标与选型
 
-Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale 1.92，覆盖 Settings、语言栏右键菜单、关于窗口以及错误/提示/无障碍文案。支持跟随系统、简体中文、繁体中文、英文、日语和韩语。
+Windows 自有 UI 统一采用 gettext 消息目录与 Boost.Locale，覆盖 Settings、语言栏右键菜单、关于窗口以及错误/提示/无障碍文案。Boost.Locale 源码版本与实际使用的 Boost headers 保持一致，由 CMake 通过版本锁文件选择。支持跟随系统、简体中文、繁体中文、英文、日语和韩语。
 
 翻译源文件为 UTF-8 `.po`，运行时加载外置 `.mo`；代码中保留带上下文的英文原文，缺失译文自动回退英文。Core 的上游引擎沿用 libintl 与上游翻译目录。`win32/i18n/` 源码在 Core、TSF、Settings 三个工程中分别编译，不共享运行库二进制、C++ 对象或 locale 对象。
 
