@@ -102,10 +102,11 @@ if ($LASTEXITCODE -ne 0 -or $compilerVersion -notmatch '^7\.\d+\.\d+(?:\..*)?(?:
 }
 Write-Verbose "Using Inno Setup $compilerVersion at $isccPath"
 if (!$PackageName) {
+    $packageArchitecture = if ($isArm64) { 'aarch64' } else { 'x86_64' }
     $PackageName = if ($SkipRuntimes) {
-        "Fcitx5-$PackageVersion-$architecture-no-runtime-setup"
+        "Fcitx5-$PackageVersion-$packageArchitecture-no-runtime-setup"
     } else {
-        "Fcitx5-$PackageVersion-$architecture-setup"
+        "Fcitx5-$PackageVersion-$packageArchitecture-setup"
     }
 }
 $bundleRuntimes = if ($SkipRuntimes) { 0 } else { 1 }

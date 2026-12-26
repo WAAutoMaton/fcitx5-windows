@@ -37,20 +37,20 @@ AMD64 및 ARM64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Co
 
 ## 설치
 
-[Nightly 릴리스](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)에서는 x64 설치 프로그램 4종과 ARM64 설치 프로그램 4종 및 SHA256 체크섬을 제공합니다. x64 설치 프로그램은 Windows 10 x64 버전 1809(build 17763) 이상용으로 x64 Core, x64/x86 TSF DLL 및 설정 프로그램을 포함합니다.
+[Nightly 릴리스](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)에서는 x64 설치 프로그램 4종과 ARM64 설치 프로그램 4종을 제공합니다. x64 설치 프로그램은 Windows 10 x64 버전 1809(build 17763) 이상용으로 x64 Core, x64/x86 TSF DLL 및 설정 프로그램을 포함합니다.
 
 - `base`: `fcitx5-chinese-addons` 및 내장 라이트/다크 지원 WebView 스킨 3종(`macos-default`, `win11-fluent`, `black-gold`) 포함.
 - `full`: `fcitx5-chinese-addons`, `fcitx5-hangul`, `fcitx5-mozc`, `fcitx5-rime`, `fcitx5-skk`, `fcitx5-table-extra`, `fcitx5-wenzhounese`, `fcitx5-zhuyin`과 함께 `fcitx5-theme-collection`의 라이트/다크 지원 WebView 스킨 10종 추가 포함.
 
 각 에디션은 런타임 포함 여부에 따라 두 가지 설치 파일로 제공됩니다.
 
-- `Fcitx5-<run>-<base|full>-x64-setup.exe`: Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
-- `Fcitx5-<run>-<base|full>-x64-no-runtime-setup.exe`: 현재 사용자에게 Visual C++ 런타임 및 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
+- `Fcitx5-<run>-<base|full>-x86_64-setup.exe`: Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
+- `Fcitx5-<run>-<base|full>-x86_64-no-runtime-setup.exe`: 현재 사용자에게 Visual C++ 런타임 및 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
 
 ARM64 에디션(Windows 11 ARM64 build 22000 이상용) 역시 런타임 포함 여부에 따라 두 가지로 제공됩니다.
 
-- `Fcitx5-<run>-<base|full>-arm64-setup.exe`: ARM64 Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
-- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`: 현재 사용자에게 ARM64 Visual C++ 런타임 및 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
+- `Fcitx5-<run>-<base|full>-aarch64-setup.exe`: ARM64 Visual C++ 및 Windows App Runtime 설치 프로그램 포함.
+- `Fcitx5-<run>-<base|full>-aarch64-no-runtime-setup.exe`: 현재 사용자에게 ARM64 Visual C++ 런타임 및 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`이 사전에 설치되어 있어야 합니다.
 
 ARM64 패키지는 Windows on Arm의 x86 에뮬레이션에서 실행되는 x86 Inno Setup 부트스트래퍼를 사용합니다. 설치되는 Core, Renderer, 설정 프로그램, 도우미 및 플러그인은 네이티브 ARM64이며, `tsf/fcitx5-arm64.dll`은 **ARM64X** 하이브리드 PE(네이티브 ARM64 및 Prism 에뮬레이션 x64 앱 모두 지원), `tsf/x86/fcitx5-x86.dll`은 32비트 앱용으로 동일한 ARM64 Core를 공유합니다. Microsoft 사전 요구 런타임은 SHA256 고정 및 서명 검증이 적용됩니다. x64 패키지는 기존과 동일하게 x64 Core 및 x64/x86 TSF DLL을 등록합니다. 설치 프로그램은 Program Files에 런타임 트리를 배포하고 설치 실행 사용자의 입력기를 구성하며 Core를 시작합니다. 로그인 시 시작은 기본 해제되어 있으며 수동 서비스 중지 상태를 존중합니다. 자세한 내용은 [설치 프로그램 설계](docs/windows-installer-design.md)를 참조하세요.
 

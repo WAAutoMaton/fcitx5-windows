@@ -369,7 +369,7 @@ architecture-specific validation and packaging in parallel jobs
 | `package-installer-arm64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); verify SHA256, PE machine and Microsoft signatures for both `vc_redist.arm64.exe` and `WindowsAppRuntimeInstall-arm64.exe`; run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build an x86 Inno Setup bootstrapper with ARM64 Core + ARM64X/x86 TSF payload and verify complete `full`/`base` plugin and theme manifests |
 | `installer-smoke-x64` | Run silent machine-only install, modern TSF registration checks, uninstall and cleanup for both `base` and `full` no-runtime installers |
 | `installer-smoke-arm64` | On Windows 11 ARM, run the x86 bootstrapper under emulation for both `base` and `full` runtime installers; verify ARM64/ARM64X/x86 PE files, bidirectional ARM64X + x86 TSF registration (`System32`/`SysWOW64`), bundled runtime installation (`Fcitx5Settings.exe --runtime-check`) and uninstall |
-| `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with four x64 installers and four ARM64 installers, plus their SHA256 files |
+| `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with four `x86_64` installers and four `aarch64` installers |
 
 `test-x64`, `test-x86` and `package-installer-x64` start in parallel as soon as
 `build-x64` finishes. `test-arm64` and `package-installer-arm64` depend only on
@@ -557,8 +557,8 @@ an **ARM64X** TSF DLL (`tsf/fcitx5-arm64.dll` combining ARM64 and ARM64EC
 slices), an x86 TSF DLL (`tsf/x86/fcitx5-x86.dll`), and all bundled plugins and
 themes on a GitHub-hosted Windows 11 ARM64 runner using pinned LLVM `22.1.8`
 (`woa64`), MSYS2 `CLANGARM64` and the Visual Studio ARM64/ARM64EC/x86
-toolchains. It uploads separate `Fcitx5-runtime-base-arm64`,
-`Fcitx5-runtime-full-arm64` and `Fcitx5-tests-arm64` artifacts. `test-arm64`
+toolchains. It uploads separate `Fcitx5-runtime-base-aarch64`,
+`Fcitx5-runtime-full-aarch64` and `Fcitx5-tests-aarch64` artifacts. `test-arm64`
 verifies that `fcitx5-arm64.dll` loads and activates in both native ARM64 and
 Prism-emulated x64 host processes, and exercises concurrent ARM64X + x86 Pipe
 clients against the shared ARM64 Core.

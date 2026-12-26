@@ -37,9 +37,9 @@
 #endif
 #ifndef PackageName
   #if Int(IsArm64)
-    #define PackageName "Fcitx5-0.1.0-arm64-setup"
+    #define PackageName "Fcitx5-0.1.0-aarch64-setup"
   #else
-    #define PackageName "Fcitx5-0.1.0-x64-setup"
+    #define PackageName "Fcitx5-0.1.0-x86_64-setup"
   #endif
 #endif
 #ifndef RebootUpgrade
