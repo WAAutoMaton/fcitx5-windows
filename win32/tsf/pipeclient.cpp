@@ -80,7 +80,7 @@ PipeClient::~PipeClient() { disconnect(); }
 bool PipeClient::connect() {
     std::lock_guard<std::mutex> lock(mutex_);
     ConnectionTrace trace{*this, logger_};
-    if (connected()) {
+    if (connectedLocked()) {
         return true;
     }
     serverProcessId_ = 0;
@@ -103,12 +103,13 @@ bool PipeClient::connect() {
         return false;
     }
     connectionStage_ = "CreateFile";
-    ++connectionGeneration_;
+    connectionGeneration_.fetch_add(1, std::memory_order_acq_rel);
     pipe_ = CreateFileW(
         name.c_str(),
         restricted ? ipc::kInputPipeAccess : GENERIC_READ | GENERIC_WRITE, 0,
         nullptr, OPEN_EXISTING, ipc::kPipeClientFlags, nullptr);
-    if (!connected()) {
+    connected_.store(pipe_ != INVALID_HANDLE_VALUE, std::memory_order_release);
+    if (!connectedLocked()) {
         connectionError_ = GetLastError();
         return false;
     }
@@ -202,7 +203,7 @@ bool PipeClient::connect() {
 
 void PipeClient::disconnect() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (connected()) {
+    if (connectedLocked()) {
         if (logger_)
             logger_->event(win32::diagnostic::Level::Info, "pipe_disconnect");
         closePipeLocked();
@@ -217,18 +218,21 @@ bool PipeClient::createContext(uint64_t capabilities, uint64_t &contextId,
     writer.string("win32-tsf");
     writer.u64(capabilities);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::CreateContext, 0, writer.take(), response,
-                 error)) {
+                 error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::CreateContextReply) {
-        return rejectProtocol(error, "unexpected create_context reply type");
+        return rejectProtocol(error, "unexpected create_context reply type",
+                              generation);
     }
     ipc::Reader reader(response.payload.data(), response.payload.size());
     uint64_t result = 0;
     if (!reader.u64(result) || !result || result != response.contextId ||
         reader.remaining()) {
-        return rejectProtocol(error, "invalid create_context reply payload");
+        return rejectProtocol(error, "invalid create_context reply payload",
+                              generation);
     }
     contextId = result;
     return true;
@@ -236,34 +240,40 @@ bool PipeClient::createContext(uint64_t capabilities, uint64_t &contextId,
 
 bool PipeClient::focusIn(uint64_t contextId, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::FocusIn, contextId, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::FocusIn, contextId, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::Ack || !response.payload.empty()) {
-        return rejectProtocol(error, "unexpected focus_in reply");
+        return rejectProtocol(error, "unexpected focus_in reply", generation);
     }
     return true;
 }
 
 bool PipeClient::focusOut(uint64_t contextId, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::FocusOut, contextId, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::FocusOut, contextId, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::Ack || !response.payload.empty()) {
-        return rejectProtocol(error, "unexpected focus_out reply");
+        return rejectProtocol(error, "unexpected focus_out reply", generation);
     }
     return true;
 }
 
 bool PipeClient::destroyContext(uint64_t contextId, IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::DestroyContext, contextId, {}, response,
-                 error)) {
+                 error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::Ack || !response.payload.empty()) {
-        return rejectProtocol(error, "unexpected destroy_context reply");
+        return rejectProtocol(error, "unexpected destroy_context reply",
+                              generation);
     }
     return true;
 }
@@ -278,25 +288,28 @@ bool PipeClient::key(uint64_t contextId, bool release, uint32_t virtualKey,
     writer.u32(time);
     writer.u32(unicode);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(release ? ipc::MessageType::KeyUp : ipc::MessageType::KeyDown,
-                 contextId, writer.take(), response, error)) {
+                 contextId, writer.take(), response, error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected key reply");
+        return rejectProtocol(error, "unexpected key reply", generation);
     }
     return true;
 }
 
 bool PipeClient::poll(uint64_t contextId, KeyReply &reply, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::PollState, contextId, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::PollState, contextId, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected poll reply");
+        return rejectProtocol(error, "unexpected poll reply", generation);
     }
     return true;
 }
@@ -310,13 +323,15 @@ bool PipeClient::candidateAction(uint64_t contextId,
     writer.u8(static_cast<uint8_t>(action));
     writer.u32(index);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::CandidateAction, contextId, writer.take(),
-                 response, error)) {
+                 response, error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected candidate action reply");
+        return rejectProtocol(error, "unexpected candidate action reply",
+                              generation);
     }
     return true;
 }
@@ -332,24 +347,28 @@ bool PipeClient::hoverCandidate(uint64_t contextId,
     writer.u32(index);
     writer.u32(hoverSerial);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::HoverCandidate, contextId, writer.take(),
-                 response, error)) {
+                 response, error, &generation)) {
         return false;
     }
-    if (response.type != ipc::MessageType::Ack) {
-        return rejectProtocol(error, "unexpected hover candidate reply");
+    if (response.type != ipc::MessageType::Ack || !response.payload.empty()) {
+        return rejectProtocol(error, "unexpected hover candidate reply",
+                              generation);
     }
     return true;
 }
 
 bool PipeClient::reset(uint64_t contextId, KeyReply &reply, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::Reset, contextId, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::Reset, contextId, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected reset reply");
+        return rejectProtocol(error, "unexpected reset reply", generation);
     }
     return true;
 }
@@ -359,13 +378,14 @@ bool PipeClient::setMode(uint64_t contextId, bool enabled, KeyReply &reply,
     ipc::Writer writer;
     writer.u8(enabled);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SetMode, contextId, writer.take(), response,
-                 error)) {
+                 error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected set mode reply");
+        return rejectProtocol(error, "unexpected set mode reply", generation);
     }
     return true;
 }
@@ -373,13 +393,15 @@ bool PipeClient::setMode(uint64_t contextId, bool enabled, KeyReply &reply,
 bool PipeClient::cycleInputMethod(uint64_t contextId, KeyReply &reply,
                                   IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::CycleInputMethod, contextId, {}, response,
-                 error)) {
+                 error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected cycle input method reply");
+        return rejectProtocol(error, "unexpected cycle input method reply",
+                              generation);
     }
     return true;
 }
@@ -388,25 +410,30 @@ bool PipeClient::selectInputMethod(uint64_t contextId, const std::string &id,
     ipc::Writer writer;
     writer.string(id);
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SelectInputMethod, contextId, writer.take(),
-                 response, error)) {
+                 response, error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::KeyReply ||
         !ipc::decodeKeyReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected select input method reply");
+        return rejectProtocol(error, "unexpected select input method reply",
+                              generation);
     }
     return true;
 }
 bool PipeClient::getInputMethods(ipc::InputMethodsReply &reply,
                                  IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetInputMethods, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetInputMethods, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::InputMethodsReply ||
         !ipc::decodeInputMethods(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected input methods reply");
+        return rejectProtocol(error, "unexpected input methods reply",
+                              generation);
     }
     return true;
 }
@@ -414,13 +441,16 @@ bool PipeClient::setInputMethods(const ipc::InputMethodSelection &selection,
                                  ipc::InputMethodsReply &reply,
                                  IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SetInputMethods, 0,
-                 ipc::encodeSelection(selection), response, error)) {
+                 ipc::encodeSelection(selection), response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::InputMethodsReply ||
         !ipc::decodeInputMethods(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected input methods reply");
+        return rejectProtocol(error, "unexpected input methods reply",
+                              generation);
     }
     return true;
 }
@@ -428,14 +458,16 @@ bool PipeClient::getMethodConfig(const std::string &id,
                                  ipc::MethodConfigReply &reply,
                                  IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::GetMethodConfig, 0,
-                 ipc::encodeMethodConfigRequest({id, 0, {}}), response,
-                 error)) {
+                 ipc::encodeMethodConfigRequest({id, 0, {}}), response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::MethodConfigReply ||
         !ipc::decodeMethodConfig(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected method config reply");
+        return rejectProtocol(error, "unexpected method config reply",
+                              generation);
     }
     return true;
 }
@@ -443,25 +475,30 @@ bool PipeClient::setMethodConfig(const ipc::MethodConfigRequest &config,
                                  ipc::MethodConfigReply &reply,
                                  IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SetMethodConfig, 0,
-                 ipc::encodeMethodConfigRequest(config), response, error)) {
+                 ipc::encodeMethodConfigRequest(config), response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::MethodConfigReply ||
         !ipc::decodeMethodConfig(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected method config reply");
+        return rejectProtocol(error, "unexpected method config reply",
+                              generation);
     }
     return true;
 }
 
 bool PipeClient::getSettings(ipc::SettingsReply &reply, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetSettings, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetSettings, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::SettingsReply ||
         !ipc::decodeSettingsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected settings reply");
+        return rejectProtocol(error, "unexpected settings reply", generation);
     }
     return true;
 }
@@ -469,36 +506,43 @@ bool PipeClient::getSettings(ipc::SettingsReply &reply, IpcError *error) {
 bool PipeClient::getDictionaries(ipc::DictionariesReply &reply,
                                  IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetDictionaries, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetDictionaries, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::DictionariesReply ||
         !ipc::decodeDictionariesReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected dictionaries reply");
+        return rejectProtocol(error, "unexpected dictionaries reply",
+                              generation);
     }
     return true;
 }
 
 bool PipeClient::getPlugins(ipc::PluginsReply &reply, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetPlugins, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetPlugins, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::PluginsReply ||
         !ipc::decodePluginsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected plugins reply");
+        return rejectProtocol(error, "unexpected plugins reply", generation);
     }
     return true;
 }
 
 bool PipeClient::getSkins(ipc::SkinsReply &reply, IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetSkins, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetSkins, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::SkinsReply ||
         !ipc::decodeSkinsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected skins reply");
+        return rejectProtocol(error, "unexpected skins reply", generation);
     }
     return true;
 }
@@ -507,14 +551,16 @@ bool PipeClient::attachRenderChannel(
     uint64_t contextId, const ipc::RenderChannelRequest &channelReq,
     ipc::RenderChannelReply &reply, IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::AttachRenderChannel, contextId,
-                 ipc::encodeRenderChannelRequest(channelReq), response,
-                 error)) {
+                 ipc::encodeRenderChannelRequest(channelReq), response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::RenderChannelReply ||
         !ipc::decodeRenderChannelReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected render channel reply");
+        return rejectProtocol(error, "unexpected render channel reply",
+                              generation);
     }
     return true;
 }
@@ -522,12 +568,15 @@ bool PipeClient::attachRenderChannel(
 bool PipeClient::getGlobalSettings(ipc::GlobalSettingsReply &reply,
                                    IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetGlobalSettings, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetGlobalSettings, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::GlobalSettingsReply ||
         !ipc::decodeGlobalSettingsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected global settings reply");
+        return rejectProtocol(error, "unexpected global settings reply",
+                              generation);
     }
     return true;
 }
@@ -536,13 +585,16 @@ bool PipeClient::setGlobalSettings(const ipc::GlobalSettings &settings,
                                    ipc::GlobalSettingsReply &reply,
                                    IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SetGlobalSettings, 0,
-                 ipc::encodeGlobalSettings(settings), response, error)) {
+                 ipc::encodeGlobalSettings(settings), response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::GlobalSettingsReply ||
         !ipc::decodeGlobalSettingsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected global settings reply");
+        return rejectProtocol(error, "unexpected global settings reply",
+                              generation);
     }
     return true;
 }
@@ -550,13 +602,14 @@ bool PipeClient::setGlobalSettings(const ipc::GlobalSettings &settings,
 bool PipeClient::setSettings(const ipc::PinyinSettings &settings,
                              ipc::SettingsReply &reply, IpcError *error) {
     ipc::Frame response;
+    uint64_t generation = 0;
     if (!request(ipc::MessageType::SetSettings, 0,
-                 ipc::encodeSettings(settings), response, error)) {
+                 ipc::encodeSettings(settings), response, error, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::SettingsReply ||
         !ipc::decodeSettingsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected settings reply");
+        return rejectProtocol(error, "unexpected settings reply", generation);
     }
     return true;
 }
@@ -567,18 +620,20 @@ bool PipeClient::openSettings(ipc::SettingsReply &reply, IpcError *error) {
         // Snapshot the server PID under mutex_: reading pipe_ here while
         // another thread could be closing it is a handle-lifetime race.
         std::lock_guard<std::mutex> lock(mutex_);
-        if (connected())
+        if (connectedLocked())
             GetNamedPipeServerProcessId(pipe_, &server);
     }
     if (server)
         AllowSetForegroundWindow(server);
     ipc::Frame response;
-    if (!request(ipc::MessageType::OpenSettings, 0, {}, response, error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::OpenSettings, 0, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::SettingsReply ||
         !ipc::decodeSettingsReply(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected settings reply");
+        return rejectProtocol(error, "unexpected settings reply", generation);
     }
     return true;
 }
@@ -590,27 +645,31 @@ bool PipeClient::hostCommand(ipc::MessageType command, DWORD &error,
     if (!ipc::hostCommand(command)) {
         setFailure(ipcError, IpcFailureKind::Protocol, ERROR_INVALID_PARAMETER,
                    "invalid host command");
+        SetLastError(ERROR_INVALID_PARAMETER);
         return false;
     }
     ULONG server = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (connected())
+        if (connectedLocked())
             GetNamedPipeServerProcessId(pipe_, &server);
     }
     if (server)
         AllowSetForegroundWindow(server);
     ipc::Frame response;
-    if (!request(command, 0, {}, response, ipcError)) {
+    uint64_t generation = 0;
+    if (!request(command, 0, {}, response, ipcError, &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::ServiceReply) {
-        return rejectProtocol(ipcError, "unexpected service reply type");
+        return rejectProtocol(ipcError, "unexpected service reply type",
+                              generation);
     }
     ipc::Reader reader(response.payload.data(), response.payload.size());
     uint32_t result = 0;
     if (!reader.u32(result) || reader.remaining()) {
-        return rejectProtocol(ipcError, "invalid service reply payload");
+        return rejectProtocol(ipcError, "invalid service reply payload",
+                              generation);
     }
     error = result;
     return true;
@@ -624,15 +683,20 @@ bool PipeClient::hostCommand(ipc::MessageType command, DWORD &error,
 // error, so it follows the protocol policy and must not be reported as Remote.
 bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
                          const std::vector<uint8_t> &payload,
-                         ipc::Frame &response, IpcError *error) {
+                         ipc::Frame &response, IpcError *error,
+                         uint64_t *generation) {
     clearError(error);
     std::lock_guard<std::mutex> lock(mutex_);
+    if (generation) {
+        *generation = connectionGeneration_.load(std::memory_order_acquire);
+    }
     const auto started = GetTickCount64();
-    if (!connected()) {
-        setFailure(error, IpcFailureKind::Transport,
-                   connectionError_ ? connectionError_
-                                    : ERROR_PIPE_NOT_CONNECTED,
+    if (!connectedLocked()) {
+        const auto errorCode =
+            connectionError_ ? connectionError_ : ERROR_PIPE_NOT_CONNECTED;
+        setFailure(error, IpcFailureKind::Transport, errorCode,
                    "pipe is not connected");
+        SetLastError(errorCode);
         return false;
     }
     ipc::Frame frame;
@@ -723,16 +787,19 @@ bool PipeClient::request(ipc::MessageType type, uint64_t contextId,
     return true;
 }
 
-bool PipeClient::rejectProtocol(IpcError *error, const char *message) {
-    closeOnProtocolViolation();
+bool PipeClient::rejectProtocol(IpcError *error, const char *message,
+                                uint64_t generation) {
+    closeOnProtocolViolation(generation);
     setFailure(error, IpcFailureKind::Protocol, ERROR_INVALID_DATA, message);
     SetLastError(ERROR_INVALID_DATA);
     return false;
 }
 
-void PipeClient::closeOnProtocolViolation() {
+void PipeClient::closeOnProtocolViolation(uint64_t generation) {
     std::lock_guard<std::mutex> lock(mutex_);
-    closePipeLocked();
+    if (connectionGeneration_.load(std::memory_order_acquire) == generation) {
+        closePipeLocked();
+    }
 }
 
 // Requires mutex_ held by the caller. Closing a HANDLE while another thread is
@@ -741,11 +808,13 @@ void PipeClient::closeOnProtocolViolation() {
 // closed. Every pipe lifecycle transition (connect/disconnect/request failure/
 // protocol violation) therefore happens under mutex_; the one caller that must
 // take the lock itself is closeOnProtocolViolation(), which runs outside
-// request() and uses closePipeLocked() only after locking.
+// request() and uses closePipeLocked() only after locking and verifying the
+// connection generation.
 void PipeClient::closePipeLocked() {
-    if (connected()) {
+    if (connectedLocked()) {
         CloseHandle(pipe_);
         pipe_ = INVALID_HANDLE_VALUE;
+        connected_.store(false, std::memory_order_release);
     }
 }
 
@@ -763,13 +832,15 @@ namespace fcitx {
 bool PipeClient::getStatusMenu(uint64_t context, ipc::StatusMenuReply &reply,
                                IpcError *error) {
     ipc::Frame response;
-    if (!request(ipc::MessageType::GetStatusMenu, context, {}, response,
-                 error)) {
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetStatusMenu, context, {}, response, error,
+                 &generation)) {
         return false;
     }
     if (response.type != ipc::MessageType::StatusMenuReply ||
         !ipc::decodeStatusMenu(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected status menu reply");
+        return rejectProtocol(error, "unexpected status menu reply",
+                              generation);
     }
     return true;
 }
@@ -781,13 +852,15 @@ bool PipeClient::activateStatusMenu(uint64_t context, uint64_t generation,
     writer.u64(generation);
     writer.u32(node);
     ipc::Frame response;
+    uint64_t connectionGen = 0;
     if (!request(ipc::MessageType::ActivateStatusMenu, context, writer.take(),
-                 response, error)) {
+                 response, error, &connectionGen)) {
         return false;
     }
     if (response.type != ipc::MessageType::StatusMenuActionReply ||
         !ipc::decodeStatusMenuAction(response.payload, reply)) {
-        return rejectProtocol(error, "unexpected status menu action reply");
+        return rejectProtocol(error, "unexpected status menu action reply",
+                              connectionGen);
     }
     return true;
 }

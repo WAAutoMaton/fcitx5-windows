@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -462,7 +461,6 @@ enum class IpcErrorCode : uint16_t {
     None = 0,
     InvalidRequest,
     ContextNotFound,
-    ContextNotOwned,
     ContextNotFocused,
     StaleCandidate,
     InvalidCandidate,
@@ -535,17 +533,25 @@ inline std::optional<Frame> makeErrorResponse(const Frame &request,
     return response;
 }
 
-// Call-site helper for guaranteed-valid literal arguments: makes the failure
-// of makeErrorResponse explicit instead of silently dereferencing nullopt.
+// Call-site helper for server error replies: guarantees a well-formed,
+// decodable ErrorReply frame even if a caller passes an invalid code or
+// oversized message, without aborting the host process.
 inline Frame requireErrorResponse(const Frame &request, IpcErrorCode code,
                                   std::string_view message) {
-    auto response = makeErrorResponse(request, code, message);
-    if (!response) {
-        // Invalid code or oversized literal is a programming error, not a
-        // runtime condition; callers must fix the constant at the call site.
-        std::abort();
+    if (auto response = makeErrorResponse(request, code, message)) {
+        return std::move(*response);
     }
-    return std::move(*response);
+    const auto fallbackCode =
+        validIpcErrorCode(code) ? code : IpcErrorCode::InternalError;
+    Frame response;
+    response.type = MessageType::Error;
+    response.requestId = request.requestId;
+    response.contextId = request.contextId;
+    Writer writer;
+    writer.u16(static_cast<uint16_t>(fallbackCode));
+    writer.string("");
+    response.payload = writer.take();
+    return response;
 }
 
 inline std::vector<uint8_t> encodeSettings(const PinyinSettings &settings) {

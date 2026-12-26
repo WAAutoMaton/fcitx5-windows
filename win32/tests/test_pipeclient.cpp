@@ -23,8 +23,9 @@ class PipeClientTestAccessor {
     }
     // Simulates the outside-lock protocol-violation close that the public API
     // paths call after request() returns and the reply validation fails.
-    static void closeOnViolation(fcitx::PipeClient &client) {
-        client.closeOnProtocolViolation();
+    static void closeOnViolation(fcitx::PipeClient &client,
+                                 uint64_t generation) {
+        client.closeOnProtocolViolation(generation);
     }
 };
 } // namespace fcitx
@@ -104,7 +105,7 @@ class ScriptedPipeServer {
   private:
     void run() {
         HANDLE pipe = CreateNamedPipeW(
-            name_.c_str(), PIPE_ACCESS_DUPLEX,
+            name_.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
                 PIPE_REJECT_REMOTE_CLIENTS,
             1, ipc::kHeaderSize + ipc::kMaxPayloadSize,
@@ -114,9 +115,38 @@ class ScriptedPipeServer {
             SetEvent(ready_);
             return;
         }
+        OVERLAPPED connectOverlapped{};
+        connectOverlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!connectOverlapped.hEvent) {
+            ok_ = false;
+            SetEvent(ready_);
+            CloseHandle(pipe);
+            return;
+        }
+        bool connected = false;
+        if (ConnectNamedPipe(pipe, &connectOverlapped)) {
+            connected = true;
+        } else {
+            const auto err = GetLastError();
+            if (err == ERROR_PIPE_CONNECTED) {
+                connected = true;
+            } else if (err == ERROR_IO_PENDING) {
+                SetEvent(ready_);
+                if (WaitForSingleObject(connectOverlapped.hEvent, 5000) ==
+                    WAIT_OBJECT_0) {
+                    DWORD transferred = 0;
+                    connected =
+                        GetOverlappedResult(pipe, &connectOverlapped,
+                                            &transferred, FALSE) != FALSE;
+                } else {
+                    CancelIoEx(pipe, &connectOverlapped);
+                }
+            }
+        }
         SetEvent(ready_);
-        if (!ConnectNamedPipe(pipe, nullptr) &&
-            GetLastError() != ERROR_PIPE_CONNECTED) {
+        CloseHandle(connectOverlapped.hEvent);
+        if (!connected) {
+            ok_ = false;
             CloseHandle(pipe);
             return;
         }
@@ -342,7 +372,7 @@ void testInvalidErrorPayloadsAreProtocolErrors() {
 // Unexpected reply types and bad payload decodes are protocol violations and
 // close the pipe; a fresh connection is used for each case.
 void testUnexpectedReplyTypesAreProtocolErrors() {
-    enum class Call { FocusIn, Key, Poll };
+    enum class Call { FocusIn, Key, Poll, HoverCandidate };
     struct UnexpectedCase {
         std::vector<Step> steps;
         Call call;
@@ -354,6 +384,8 @@ void testUnexpectedReplyTypesAreProtocolErrors() {
         {{replyStep(ipc::MessageType::Ack)}, Call::Key},
         {{replyStep(ipc::MessageType::KeyReply, std::vector<uint8_t>{0})},
          Call::Poll},
+        {{replyStep(ipc::MessageType::Ack, std::vector<uint8_t>{1})},
+         Call::HoverCandidate},
     };
     for (const auto &testCase : cases) {
         ScriptedPipeServer server(testCase.steps);
@@ -371,6 +403,10 @@ void testUnexpectedReplyTypesAreProtocolErrors() {
             break;
         case Call::Poll:
             ok = client.poll(1, reply, &error);
+            break;
+        case Call::HoverCandidate:
+            ok = client.hoverCandidate(
+                1, 7, ipc::CandidateHoverTarget::Candidate, 0, 1, &error);
             break;
         }
         assert(!ok);
@@ -457,6 +493,18 @@ void testNotConnectedIsTransportError() {
     assert(error.kind == fcitx::IpcFailureKind::Transport);
     assert(error.code == ipc::IpcErrorCode::None);
     assert(error.win32Error == ERROR_PIPE_NOT_CONNECTED);
+    assert(GetLastError() == ERROR_PIPE_NOT_CONNECTED);
+    // Invalid hostCommand reports Protocol + ERROR_INVALID_PARAMETER
+    // consistently.
+    DWORD commandError = ERROR_SUCCESS;
+    error = sentinelError();
+    assert(
+        !client.hostCommand(ipc::MessageType::FocusIn, commandError, &error));
+    assert(commandError == ERROR_INVALID_PARAMETER);
+    assert(error.kind == fcitx::IpcFailureKind::Protocol);
+    assert(error.code == ipc::IpcErrorCode::None);
+    assert(error.win32Error == ERROR_INVALID_PARAMETER);
+    assert(GetLastError() == ERROR_INVALID_PARAMETER);
     // Legacy call form remains usable.
     assert(!client.focusIn(1));
 }
@@ -474,6 +522,7 @@ void testConcurrentProtocolViolationWaitsForInFlightRequest() {
     fcitx::PipeClient client(server.name());
     dial(server, client);
     assert(client.connected());
+    const auto generation = client.connectionGeneration();
 
     std::unique_lock<std::mutex> held;
     fcitx::PipeClientTestAccessor::holdMutex(client, held);
@@ -481,7 +530,7 @@ void testConcurrentProtocolViolationWaitsForInFlightRequest() {
 
     std::atomic<bool> closeReturned{false};
     std::thread closer([&] {
-        fcitx::PipeClientTestAccessor::closeOnViolation(client);
+        fcitx::PipeClientTestAccessor::closeOnViolation(client, generation);
         closeReturned.store(true);
     });
 
@@ -498,6 +547,22 @@ void testConcurrentProtocolViolationWaitsForInFlightRequest() {
     assert(closeReturned.load());
     assert(!client.connected());
     closer.join();
+    server.shutdown();
+    assert(server.ok());
+}
+
+// A late protocol-violation close from a previous connection generation must
+// not tear down a newer reconnected pipe.
+void testStaleProtocolViolationDoesNotCloseNewConnection() {
+    ScriptedPipeServer server({replyStep(ipc::MessageType::Ack)});
+    fcitx::PipeClient client(server.name());
+    dial(server, client);
+    const auto currentGen = client.connectionGeneration();
+    assert(currentGen > 0);
+
+    fcitx::PipeClientTestAccessor::closeOnViolation(client, currentGen - 1);
+    assert(client.connected());
+    assert(client.focusIn(1));
     server.shutdown();
     assert(server.ok());
 }
@@ -540,6 +605,7 @@ int main() {
     testDisconnectIsTransportError();
     testNotConnectedIsTransportError();
     testConcurrentProtocolViolationWaitsForInFlightRequest();
+    testStaleProtocolViolationDoesNotCloseNewConnection();
     testProtocolViolationLeavesConnectionUntrusted();
     return 0;
 }

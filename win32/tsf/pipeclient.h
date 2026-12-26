@@ -3,6 +3,7 @@
 #include "../ipc/diagnostic_log.h"
 #include "../ipc/isolationpolicy.h"
 #include "../ipc/protocol.h"
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -43,7 +44,9 @@ class PipeClient {
 
     bool connect();
     void disconnect();
-    bool connected() const { return pipe_ != INVALID_HANDLE_VALUE; }
+    bool connected() const {
+        return connected_.load(std::memory_order_acquire);
+    }
     DWORD connectionError() const { return connectionError_; }
     const char *connectionStage() const { return connectionStage_; }
     DWORD serverProcessId() const { return serverProcessId_; }
@@ -69,7 +72,9 @@ class PipeClient {
     bool activateStatusMenu(uint64_t contextId, uint64_t generation,
                             uint32_t node, ipc::StatusMenuActionReply &reply,
                             IpcError *error = nullptr);
-    uint64_t connectionGeneration() const { return connectionGeneration_; }
+    uint64_t connectionGeneration() const {
+        return connectionGeneration_.load(std::memory_order_acquire);
+    }
     bool reset(uint64_t contextId, KeyReply &reply, IpcError *error = nullptr);
     bool setMode(uint64_t contextId, bool enabled, KeyReply &reply,
                  IpcError *error = nullptr);
@@ -109,15 +114,20 @@ class PipeClient {
 
   private:
     // Classifies the raw reply (transport/protocol/remote) and fills *error.
-    // Returns true only when a well-formed non-Error reply was received.
+    // Returns true only when a well-formed non-Error reply was received, and
+    // optionally records the connection generation used for the exchange.
     bool request(ipc::MessageType type, uint64_t contextId,
                  const std::vector<uint8_t> &payload, ipc::Frame &response,
-                 IpcError *error);
+                 IpcError *error, uint64_t *generation = nullptr);
     // Marks an unexpected reply type or a failed payload decode as Protocol
-    // and closes the pipe (see the connection policy in pipeclient.cpp).
+    // and closes the pipe if it is still on the same connection generation
+    // (see the connection policy in pipeclient.cpp).
     // Called from outside request(), so it takes mutex_ before closing.
-    bool rejectProtocol(IpcError *error, const char *message);
-    void closeOnProtocolViolation();
+    bool rejectProtocol(IpcError *error, const char *message,
+                        uint64_t generation);
+    void closeOnProtocolViolation(uint64_t generation);
+    // Requires mutex_ held by the caller.
+    bool connectedLocked() const { return pipe_ != INVALID_HANDLE_VALUE; }
     // Closes pipe_ without touching mutex_; the caller must already hold
     // mutex_ (request()/connect()/disconnect() call this while locked).
     void closePipeLocked();
@@ -126,13 +136,14 @@ class PipeClient {
     win32::diagnostic::Logger *logger_ = nullptr;
 
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
+    std::atomic<bool> connected_{false};
     std::wstring name_;
     ipc::SandboxieApi sandbox_;
     DWORD connectionError_ = ERROR_SUCCESS;
     const char *connectionStage_ = "not connected";
     DWORD serverProcessId_ = 0;
     uint64_t nextRequestId_ = 1;
-    uint64_t connectionGeneration_ = 0;
+    std::atomic<uint64_t> connectionGeneration_{0};
     mutable std::mutex mutex_;
 };
 

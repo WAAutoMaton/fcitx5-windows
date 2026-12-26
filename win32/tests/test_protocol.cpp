@@ -31,10 +31,9 @@ int main() {
     // Structured ErrorReply codec: every defined code round-trips.
     const IpcErrorCode allCodes[] = {
         IpcErrorCode::InvalidRequest,    IpcErrorCode::ContextNotFound,
-        IpcErrorCode::ContextNotOwned,   IpcErrorCode::ContextNotFocused,
-        IpcErrorCode::StaleCandidate,    IpcErrorCode::InvalidCandidate,
-        IpcErrorCode::InternalError,     IpcErrorCode::AccessDenied,
-        IpcErrorCode::UnsupportedMessage};
+        IpcErrorCode::ContextNotFocused, IpcErrorCode::StaleCandidate,
+        IpcErrorCode::InvalidCandidate,  IpcErrorCode::InternalError,
+        IpcErrorCode::AccessDenied,      IpcErrorCode::UnsupportedMessage};
     for (const auto code : allCodes) {
         assert(validIpcErrorCode(code));
         ErrorReply original{code, "message text"};
@@ -140,11 +139,26 @@ int main() {
         assert(!makeErrorResponse(request, IpcErrorCode::InvalidRequest,
                                   std::string(kMaxErrorMessageLength + 1, 'q'))
                     .has_value());
-        // The checked helper succeeds for the valid literal call sites.
+        // The checked helper succeeds for valid literal call sites and falls
+        // back to a well-formed, decodable ErrorReply for invalid inputs.
         const auto checked = requireErrorResponse(
             request, IpcErrorCode::AccessDenied, "access denied");
         assert(checked.requestId == request.requestId &&
                checked.contextId == request.contextId);
+        const auto fallbackInvalidCode =
+            requireErrorResponse(request, IpcErrorCode::None, "bad");
+        assert(fallbackInvalidCode.type == MessageType::Error &&
+               fallbackInvalidCode.requestId == request.requestId &&
+               fallbackInvalidCode.contextId == request.contextId);
+        assert(decodeErrorReply(fallbackInvalidCode.payload, decoded) &&
+               decoded.code == IpcErrorCode::InternalError &&
+               decoded.message.empty());
+        const auto fallbackOversized =
+            requireErrorResponse(request, IpcErrorCode::InvalidRequest,
+                                 std::string(kMaxErrorMessageLength + 1, 'q'));
+        assert(decodeErrorReply(fallbackOversized.payload, decoded) &&
+               decoded.code == IpcErrorCode::InvalidRequest &&
+               decoded.message.empty());
     }
     assert(hostCommand(MessageType::OpenUserDataFolder));
     assert(hostCommand(MessageType::RestartServices));
