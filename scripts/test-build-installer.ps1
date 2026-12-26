@@ -117,7 +117,7 @@ try {
         Assert-Failure { & $entry -IsccPath $explicitIscc -Prefix $prefix -Output $output -SkipRuntimes } 'Inno Setup 7 is required'
         $testState.ExplicitVersion = '7.1.0'
         $testState.CompilerVersion = '7.1.0'
-        $lite = 'Fcitx5-0.1.2.0-x64-no-runtime-setup'
+        $lite = 'Fcitx5-0.1.2.0-x86_64-no-runtime-setup'
         if ($testState.CompilerCalls.Count -ne 1 -or $testState.CompilerCalls[0] -notcontains '/DBundleRuntimes=0') {
             throw 'No-runtime package did not disable runtime bundling.'
         }
@@ -146,7 +146,7 @@ try {
         Assert-Failure { & $entry -Prefix $prefix -Dependencies $dependencies -Output $output -WhatIf } 'Missing installer dependency: WindowsAppRuntimeInstall-x64.exe'
         Set-Content -LiteralPath "$dependencies/WindowsAppRuntimeInstall-x64.exe" -Value 'fixture' -Encoding ascii
         & $entry -Prefix $prefix -Dependencies $dependencies -Output $output -PackageVersion '0.1.2.0' | Out-Null
-        $bundled = 'Fcitx5-0.1.2.0-x64-setup'
+        $bundled = 'Fcitx5-0.1.2.0-x86_64-setup'
         $fullManifest = Get-Content -Raw -LiteralPath "$output/metadata/$bundled.runtime.json" | ConvertFrom-Json
         foreach ($relative in @('render/Fcitx5Renderer.exe', 'plugins/example/lib/fcitx5/example.dll',
                 'plugins/example/share/libime/example.dict', 'plugins/example/licenses/LICENSE')) {
@@ -249,7 +249,7 @@ try {
         Write-Arm64XPeFixture (Join-Path $arm64Prefix 'tsf/fcitx5-arm64.dll')
         $beforeArm64Calls = $testState.CompilerCalls.Count
         & $entry -Architecture arm64 -Prefix $arm64Prefix -Output $arm64Output -PackageVersion '0.1.3.0' -SkipRuntimes | Out-Null
-        $arm64Lite = 'Fcitx5-0.1.3.0-arm64-no-runtime-setup'
+        $arm64Lite = 'Fcitx5-0.1.3.0-aarch64-no-runtime-setup'
         $arm64Manifest = Get-Content -Raw -LiteralPath "$arm64Output/metadata/$arm64Lite.runtime.json" | ConvertFrom-Json
         if ($arm64Manifest.architecture -ne 'arm64' -or
             @($arm64Manifest.files | Where-Object path -eq 'tsf/fcitx5-arm64.dll').Count -ne 1 -or
@@ -272,7 +272,7 @@ try {
         Set-Content -LiteralPath "$arm64Dependencies/vc_redist.arm64.exe" -Value 'fixture' -Encoding ascii
         Set-Content -LiteralPath "$arm64Dependencies/WindowsAppRuntimeInstall-arm64.exe" -Value 'fixture' -Encoding ascii
         & $entry -Architecture arm64 -Prefix $arm64Prefix -Dependencies $arm64Dependencies -Output $arm64Output -PackageVersion '0.1.3.1' | Out-Null
-        $arm64Full = Get-Content -Raw -LiteralPath "$arm64Output/metadata/Fcitx5-0.1.3.1-arm64-setup.runtime.json" | ConvertFrom-Json
+        $arm64Full = Get-Content -Raw -LiteralPath "$arm64Output/metadata/Fcitx5-0.1.3.1-aarch64-setup.runtime.json" | ConvertFrom-Json
         if ($arm64Full.architecture -ne 'arm64' -or
             @($arm64Full.dependencies | Where-Object path -eq 'vc_redist.arm64.exe').Count -ne 1 -or
             @($arm64Full.dependencies | Where-Object path -eq 'WindowsAppRuntimeInstall-arm64.exe').Count -ne 1) {

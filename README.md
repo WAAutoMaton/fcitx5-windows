@@ -2,6 +2,11 @@
 
 [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
+> [!NOTE]
+> This project is developed using AI tools. If you have concerns about this or
+> it does not align with your expectations, you may prefer not to use this
+> project. Thank you for your understanding.
+
 An in-progress Windows port of Fcitx5 for AMD64 and ARM64. Core runs in a
 separate process; x64 packages ship x64 and x86 TSF DLLs, while Windows on Arm
 packages ship an **ARM64X** TSF DLL (covering both native ARM64 and
@@ -72,7 +77,7 @@ publishes `base` and `full` installers for both x64 and ARM64.
 ## Install
 
 The [Nightly release](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)
-publishes four x64 installers and four ARM64 installers, with SHA256 checksums.
+publishes four x64 installers and four ARM64 installers.
 The x64 installers target Windows 10 x64 version 1809 (build 17763) or later and
 include Core, x64/x86 TSF DLLs and Settings:
 
@@ -85,18 +90,18 @@ include Core, x64/x86 TSF DLLs and Settings:
 
 Each edition comes in two runtime variants:
 
-- `Fcitx5-<run>-<base|full>-x64-setup.exe`: bundles Visual C++ and Windows App
+- `Fcitx5-<run>-<base|full>-x86_64-setup.exe`: bundles Visual C++ and Windows App
   Runtime installers.
-- `Fcitx5-<run>-<base|full>-x64-no-runtime-setup.exe`: requires Visual C++ and
+- `Fcitx5-<run>-<base|full>-x86_64-no-runtime-setup.exe`: requires Visual C++ and
   x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` to be installed
   beforehand for the current user.
 
 The ARM64 editions (`base` and `full`) target Windows 11 ARM64 build 22000 or
 later and are each available in two runtime variants:
 
-- `Fcitx5-<run>-<base|full>-arm64-setup.exe`: bundles ARM64 Visual C++ and
+- `Fcitx5-<run>-<base|full>-aarch64-setup.exe`: bundles ARM64 Visual C++ and
   Windows App Runtime installers.
-- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`: requires the matching
+- `Fcitx5-<run>-<base|full>-aarch64-no-runtime-setup.exe`: requires the matching
   ARM64 Visual C++ runtime and ARM64 Windows App SDK 1.8 Framework/DDLM >=
   `8000.994.2142.0` to be installed beforehand for the current user.
 

@@ -41,7 +41,7 @@ tools and runtimes are already installed):
 | TSF | Standalone LLVM (`clang`, `clang++`, `llvm-rc`; LLVM 22+ required with MSVC 14.52+, CI pins `22.1.8` for both `win64` and `woa64`), Windows SDK, ImageMagick (`magick`); MSVC x64/x86 tools + ATL (`VC.Tools.x86.x64`, `VC.ATLMFC`) for x64/x86, plus `VC.Tools.ARM64`, `VC.Tools.ARM64EC` and `VC.ATL.ARM64` for ARM64X |
 | Settings | Visual Studio MSVC x64/ARM64 tools, MSBuild, NuGet and Windows SDK 10.0.22000.0+ |
 | Settings runtime | Matching x64 or ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0` and Visual C++ runtime for the current user |
-| UI localization | Boost 1.92 portable headers, gettext tools; CMake downloads the SHA256-pinned Boost.Locale 1.92 source archive |
+| UI localization | Portable Boost headers from the active MSYS2 environment, gettext tools; CMake detects `BOOST_VERSION` and downloads the matching SHA256-pinned Boost.Locale source archive from `cmake/native-boost-lock.json` |
 
 Default tool locations are `C:/msys64` and `C:/Program Files/LLVM`, with
 `cmake`, `git` and `magick` in `PATH`. The unified script uses MSYS2's Ninja
@@ -65,10 +65,14 @@ Toolchain and CRT separation:
   CRT.
 - **Boost.Locale**: Each toolchain compiles the message/encoding components
   separately without ICU or Boost.Thread. Native builds copy only portable
-  `boost` headers into their own build directory. Supply custom headers via
+  `boost` headers into their own build directory. CMake reads `BOOST_VERSION`
+  from the selected `boost/version.hpp` and resolves the matching
+  Boost.Locale release through `cmake/native-boost-lock.json`; every archive is
+  verified by SHA256 before it is used. Supply custom headers via
   `-DNATIVE_BOOST_HEADERS=<include dir>` or
   `build-settings.ps1 -BoostHeaders <include dir>`, or an offline Boost.Locale
-  checkout via `-BoostSource <source dir>`.
+  checkout via `-BoostSource <source dir>`. A Boost release without a lock
+  entry fails configure instead of mixing mismatched sources.
 
 ## Unified Build Options
 
@@ -92,7 +96,7 @@ and copies the runtime (including the 3 built-in WebView skins under
 | `-MSYS2Root` | `C:/msys64` |
 | `-LLVMRoot` | `C:/Program Files/LLVM`; standalone LLVM with `clang`, `clang++`, `llvm-rc` |
 | `-DependencyPrefix` | Optional matching `clang64` Boost/zstd prefix; auto-uses `build/deps/clang64` if present |
-| `-BoostSource` | Optional local Boost.Locale 1.92 source directory for offline builds |
+| `-BoostSource` | Optional local Boost.Locale source directory for offline builds; must match the detected Boost version |
 | `-DataMode` | `Prebuilt`; `Source` generates data locally (requires more time/memory; not validated end to end locally) |
 | `-DataArchive` | Optional local prebuilt archive verified against the locked SHA256 |
 | `-Jobs` | `6`; parallel CMake build jobs |
@@ -135,7 +139,7 @@ Windows UI translations live in `po/zh_CN.po`, `po/zh_TW.po`, `po/ja.po` and
 `po/ko.po` and compile to `share/locale/<lang>/LC_MESSAGES/fcitx5-windows.mo`
 (English uses source strings). Run `scripts/update-translations.ps1` when adding
 messages (or `-ExtractOnly` for POT only). The runtime includes
-`licenses/Boost-1.92-LICENSE.txt`.
+`licenses/Boost-<version>-LICENSE.txt`.
 
 Precompiled dictionary/model data is cached in `build/pinyin-data`. Before
 downloading, the script checks local `libime*.pkg.tar.zst` files in `build/deps`
@@ -369,7 +373,7 @@ architecture-specific validation and packaging in parallel jobs
 | `package-installer-arm64` | 2×2 matrix (`base`/`full` × `runtime`/`no-runtime`); verify SHA256, PE machine and Microsoft signatures for both `vc_redist.arm64.exe` and `WindowsAppRuntimeInstall-arm64.exe`; run `test-build-installer.ps1`, `test-installer-wizard.ps1` and `test-installer-restart.ps1`; build an x86 Inno Setup bootstrapper with ARM64 Core + ARM64X/x86 TSF payload and verify complete `full`/`base` plugin and theme manifests |
 | `installer-smoke-x64` | Run silent machine-only install, modern TSF registration checks, uninstall and cleanup for both `base` and `full` no-runtime installers |
 | `installer-smoke-arm64` | On Windows 11 ARM, run the x86 bootstrapper under emulation for both `base` and `full` runtime installers; verify ARM64/ARM64X/x86 PE files, bidirectional ARM64X + x86 TSF registration (`System32`/`SysWOW64`), bundled runtime installation (`Fcitx5Settings.exe --runtime-check`) and uninstall |
-| `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with four x64 installers and four ARM64 installers, plus their SHA256 files |
+| `release` | After all jobs succeed on `master` (unless commit message contains `!release`), replace the `latest` prerelease with four `x86_64` installers and four `aarch64` installers |
 
 `test-x64`, `test-x86` and `package-installer-x64` start in parallel as soon as
 `build-x64` finishes. `test-arm64` and `package-installer-arm64` depend only on
@@ -557,8 +561,8 @@ an **ARM64X** TSF DLL (`tsf/fcitx5-arm64.dll` combining ARM64 and ARM64EC
 slices), an x86 TSF DLL (`tsf/x86/fcitx5-x86.dll`), and all bundled plugins and
 themes on a GitHub-hosted Windows 11 ARM64 runner using pinned LLVM `22.1.8`
 (`woa64`), MSYS2 `CLANGARM64` and the Visual Studio ARM64/ARM64EC/x86
-toolchains. It uploads separate `Fcitx5-runtime-base-arm64`,
-`Fcitx5-runtime-full-arm64` and `Fcitx5-tests-arm64` artifacts. `test-arm64`
+toolchains. It uploads separate `Fcitx5-runtime-base-aarch64`,
+`Fcitx5-runtime-full-aarch64` and `Fcitx5-tests-aarch64` artifacts. `test-arm64`
 verifies that `fcitx5-arm64.dll` loads and activates in both native ARM64 and
 Prism-emulated x64 host processes, and exercises concurrent ARM64X + x86 Pipe
 clients against the shared ARM64 Core.

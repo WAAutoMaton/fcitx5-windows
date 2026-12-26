@@ -61,6 +61,26 @@ jobs:
           )
           Add-Content $env:GITHUB_PATH 'C:/msys64/clang64/bin'
 
+      - name: Report installed Boost and selected Boost.Locale source
+        shell: pwsh
+        run: |
+          $versionHeader = 'C:/msys64/clang64/include/boost/version.hpp'
+          if (!(Test-Path -LiteralPath $versionHeader -PathType Leaf)) {
+            throw "MSYS2 Boost version.hpp not found: $versionHeader"
+          }
+          $boostVersion = Select-String -LiteralPath $versionHeader -Pattern '^#define\s+BOOST_VERSION\s+(\d+)$'
+          if (!$boostVersion) { throw "BOOST_VERSION not found in $versionHeader" }
+          $macro = [int]$boostVersion.Matches[0].Groups[1].Value
+          $locked = Get-Content 'cmake/native-boost-lock.json' -Raw | ConvertFrom-Json
+          $entry = @($locked.entries | Where-Object { [int]$_.boostVersionMacro -eq $macro })
+          if ($entry.Count -ne 1) {
+            throw "No Boost.Locale source lock entry for BOOST_VERSION $macro"
+          }
+          "Installed Boost headers: $versionHeader" | Write-Host
+          "BOOST_VERSION: $macro ($($entry[0].boostVersion))" | Write-Host
+          "Boost.Locale source tag: $($entry[0].localeTag)" | Write-Host
+          "Boost.Locale SHA256: $($entry[0].sha256)" | Write-Host
+
       - name: Read locked data metadata
         id: data-lock
         shell: pwsh
@@ -198,28 +218,28 @@ jobs:
       - name: Upload base runtime tree
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-runtime-base-x64
+          name: Fcitx5-runtime-base-x86_64
           path: dist/ci-runtime/
           if-no-files-found: error
 
       - name: Upload full runtime tree
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-runtime-full-x64
+          name: Fcitx5-runtime-full-x86_64
           path: dist/ci-runtime-full/
           if-no-files-found: error
 
       - name: Upload portable TSF tests and probes
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-tests-x64
+          name: Fcitx5-tests-x86_64
           path: build/ci-x64/test-bundle/
           if-no-files-found: error
 
       - name: Upload settings application
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-settings-x64
+          name: Fcitx5-settings-x86_64
           path: dist/ci-runtime/settings/
           if-no-files-found: error
 
@@ -235,13 +255,13 @@ jobs:
       - name: Download shared runtime tree
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-runtime-base-x64
+          name: Fcitx5-runtime-base-x86_64
           path: dist/ci-runtime
 
       - name: Download portable TSF tests and probes
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-tests-x64
+          name: Fcitx5-tests-x86_64
           path: build/ci-tests
 
       - name: Restore portable CTest registration
@@ -330,11 +350,11 @@ jobs:
             -LLVMRoot $env:FCITX5_CI_LLVM_ROOT -ModernApps
       - uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-runtime-base-x64
+          name: Fcitx5-runtime-base-x86_64
           path: dist/ci-runtime
       - uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-tests-x64
+          name: Fcitx5-tests-x86_64
           path: build/ci-x64-tests
       - name: Verify x86 Pinyin, TSF and concurrent x86/x64 clients
         run: ./scripts/test-pinyin.ps1 -Prefix ./dist/ci-runtime -TsfBuild ./build/ci-x86 -Architecture x86 -PeerTsfBuild ./build/ci-x64-tests
@@ -421,6 +441,28 @@ jobs:
           }
           "$env:MSYS2_LOCATION/clangarm64/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "MSYS2_ROOT=$env:MSYS2_LOCATION" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Report installed ARM64 Boost and selected Boost.Locale source
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $versionHeader = Join-Path $env:MSYS2_LOCATION 'clangarm64/include/boost/version.hpp'
+          if (!(Test-Path -LiteralPath $versionHeader -PathType Leaf)) {
+            throw "MSYS2 Boost version.hpp not found: $versionHeader"
+          }
+          $boostVersion = Select-String -LiteralPath $versionHeader -Pattern '^#define\s+BOOST_VERSION\s+(\d+)$'
+          if (!$boostVersion) { throw "BOOST_VERSION not found in $versionHeader" }
+          $macro = [int]$boostVersion.Matches[0].Groups[1].Value
+          $locked = Get-Content 'cmake/native-boost-lock.json' -Raw | ConvertFrom-Json
+          $entry = @($locked.entries | Where-Object { [int]$_.boostVersionMacro -eq $macro })
+          if ($entry.Count -ne 1) {
+            throw "No Boost.Locale source lock entry for BOOST_VERSION $macro"
+          }
+          "Installed ARM64 Boost headers: $versionHeader" | Write-Host
+          "BOOST_VERSION: $macro ($($entry[0].boostVersion))" | Write-Host
+          "Boost.Locale source tag: $($entry[0].localeTag)" | Write-Host
+          "Boost.Locale SHA256: $($entry[0].sha256)" | Write-Host
 
       - name: Verify native ARM64 SVG tooling
         shell: pwsh
@@ -665,21 +707,21 @@ jobs:
       - name: Upload ARM64 integration test bundle
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-tests-arm64
+          name: Fcitx5-tests-aarch64
           path: build/ci-arm64/test-bundle/
           if-no-files-found: error
 
       - name: Upload base ARM64 runtime artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-runtime-base-arm64
+          name: Fcitx5-runtime-base-aarch64
           path: dist/ci-arm64/
           if-no-files-found: error
 
       - name: Upload full ARM64 runtime artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-runtime-full-arm64
+          name: Fcitx5-runtime-full-aarch64
           path: dist/ci-arm64-full/
           if-no-files-found: error
 
@@ -712,13 +754,13 @@ jobs:
       - name: Download native ARM64 runtime
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-runtime-base-arm64
+          name: Fcitx5-runtime-base-aarch64
           path: dist/ci-arm64
 
       - name: Download native ARM64 integration probes
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-tests-arm64
+          name: Fcitx5-tests-aarch64
           path: build/ci-arm64-tests
 
       - name: Verify ARM64X, x86 and ARM64 test images
@@ -798,7 +840,7 @@ jobs:
       - name: Download shared runtime tree
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-runtime-${{ matrix.edition }}-x64
+          name: Fcitx5-runtime-${{ matrix.edition }}-x86_64
           path: dist/installer-stage
 
       - name: Install Inno Setup compiler
@@ -838,7 +880,7 @@ jobs:
         run: |
           $skipRuntimes = '${{ matrix.runtime }}' -eq 'no-runtime'
           $suffix = if ($skipRuntimes) { '-no-runtime' } else { '' }
-          $package = 'Fcitx5-${{ github.run_number }}-${{ matrix.edition }}-x64' + $suffix + '-setup'
+          $package = 'Fcitx5-${{ github.run_number }}-${{ matrix.edition }}-x86_64' + $suffix + '-setup'
           ./scripts/build-installer.ps1 -IsccPath $env:FCITX5_ISCC_PATH -Prefix ./dist/installer-stage -Dependencies ./build/installer-deps -Output ./dist/installer -PackageVersion 0.1.${{ github.run_number }}.0 -PackageName $package -SkipRuntimes:$skipRuntimes
           "FCITX5_PACKAGE=$package" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -846,7 +888,7 @@ jobs:
         run: |
           Get-ChildItem dist/installer
           foreach ($package in @($env:FCITX5_PACKAGE)) {
-            foreach ($suffix in @('.exe', '.exe.sha256', '.manifest.txt')) {
+            foreach ($suffix in @('.exe', '.manifest.txt')) {
               if (!(Test-Path -LiteralPath "dist/installer/$package$suffix" -PathType Leaf)) {
                 throw "Installer output missing: $package$suffix"
               }
@@ -924,12 +966,11 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-installer-${{ matrix.edition }}-x64-${{ matrix.runtime }}
+          name: Fcitx5-installer-${{ matrix.edition }}-x86_64-${{ matrix.runtime }}
           compression-level: 0
           if-no-files-found: error
           path: |
             dist/installer/*.exe
-            dist/installer/*.sha256
             dist/installer/*.txt
 
   package-installer-arm64:
@@ -952,7 +993,7 @@ jobs:
       - name: Download native ARM64 runtime tree
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-runtime-${{ matrix.edition }}-arm64
+          name: Fcitx5-runtime-${{ matrix.edition }}-aarch64
           path: dist/installer-stage
 
       - name: Install Inno Setup compiler
@@ -1014,7 +1055,7 @@ jobs:
         run: |
           $skipRuntimes = '${{ matrix.runtime }}' -eq 'no-runtime'
           $suffix = if ($skipRuntimes) { '-no-runtime' } else { '' }
-          $package = 'Fcitx5-${{ github.run_number }}-${{ matrix.edition }}-arm64' + $suffix + '-setup'
+          $package = 'Fcitx5-${{ github.run_number }}-${{ matrix.edition }}-aarch64' + $suffix + '-setup'
           ./scripts/build-installer.ps1 -Architecture arm64 -IsccPath $env:FCITX5_ISCC_PATH -Prefix ./dist/installer-stage -Dependencies ./build/installer-deps -Output ./dist/installer -PackageVersion 0.1.${{ github.run_number }}.0 -PackageName $package -SkipRuntimes:$skipRuntimes
           "FCITX5_PACKAGE=$package" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -1023,7 +1064,7 @@ jobs:
         run: |
           . ./win32/scripts/pe-machine.ps1
           $installer = "dist/installer/$env:FCITX5_PACKAGE.exe"
-          foreach ($suffix in @('.exe', '.exe.sha256', '.manifest.txt')) {
+          foreach ($suffix in @('.exe', '.manifest.txt')) {
             if (!(Test-Path -LiteralPath "dist/installer/$env:FCITX5_PACKAGE$suffix" -PathType Leaf)) {
               throw "ARM64 installer output missing: $env:FCITX5_PACKAGE$suffix"
             }
@@ -1119,12 +1160,11 @@ jobs:
       - name: Upload ARM64 installer artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Fcitx5-installer-${{ matrix.edition }}-arm64-${{ matrix.runtime }}
+          name: Fcitx5-installer-${{ matrix.edition }}-aarch64-${{ matrix.runtime }}
           compression-level: 0
           if-no-files-found: error
           path: |
             dist/installer/*.exe
-            dist/installer/*.sha256
             dist/installer/*.txt
 
   installer-smoke-x64:
@@ -1144,13 +1184,13 @@ jobs:
       - name: Download installer artifact
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-installer-${{ matrix.edition }}-x64-no-runtime
+          name: Fcitx5-installer-${{ matrix.edition }}-x86_64-no-runtime
           path: dist/installer
 
       - name: Run install and uninstall smoke test
         shell: pwsh
         run: |
-          $installer = @(Get-ChildItem dist/installer -Filter '*-x64-no-runtime-setup.exe' -File)
+          $installer = @(Get-ChildItem dist/installer -Filter '*-x86_64-no-runtime-setup.exe' -File)
           if ($installer.Count -ne 1) { throw "Expected exactly one no-runtime installer, found $($installer.Count)." }
           ./scripts/test-installer.ps1 -InstallerPath $installer[0].FullName -ModernApps
 
@@ -1179,13 +1219,13 @@ jobs:
       - name: Download ARM64 runtime installer
         uses: actions/download-artifact@v8
         with:
-          name: Fcitx5-installer-${{ matrix.edition }}-arm64-runtime
+          name: Fcitx5-installer-${{ matrix.edition }}-aarch64-runtime
           path: dist/installer
 
       - name: Run ARM64 install and uninstall smoke test
         shell: pwsh
         run: |
-          $installer = @(Get-ChildItem dist/installer -Filter "*-${{ matrix.edition }}-arm64-setup.exe" -File)
+          $installer = @(Get-ChildItem dist/installer -Filter "*-${{ matrix.edition }}-aarch64-setup.exe" -File)
           if ($installer.Count -ne 1) { throw "Expected exactly one ARM64 runtime installer, found $($installer.Count)." }
           ./scripts/test-installer.ps1 -Architecture arm64 -InstallerPath $installer[0].FullName -ModernApps
 
@@ -1222,14 +1262,14 @@ jobs:
           set -euo pipefail
           shopt -s failglob
           files=(
-            Fcitx5-*-base-x64-setup.exe{,.sha256}
-            Fcitx5-*-base-x64-no-runtime-setup.exe{,.sha256}
-            Fcitx5-*-full-x64-setup.exe{,.sha256}
-            Fcitx5-*-full-x64-no-runtime-setup.exe{,.sha256}
-            Fcitx5-*-base-arm64-setup.exe{,.sha256}
-            Fcitx5-*-base-arm64-no-runtime-setup.exe{,.sha256}
-            Fcitx5-*-full-arm64-setup.exe{,.sha256}
-            Fcitx5-*-full-arm64-no-runtime-setup.exe{,.sha256}
+            Fcitx5-*-base-x86_64-setup.exe
+            Fcitx5-*-base-x86_64-no-runtime-setup.exe
+            Fcitx5-*-full-x86_64-setup.exe
+            Fcitx5-*-full-x86_64-no-runtime-setup.exe
+            Fcitx5-*-base-aarch64-setup.exe
+            Fcitx5-*-base-aarch64-no-runtime-setup.exe
+            Fcitx5-*-full-aarch64-setup.exe
+            Fcitx5-*-full-aarch64-no-runtime-setup.exe
           )
 
           release_id=$(gh api "repos/$GH_REPO/releases" --paginate \

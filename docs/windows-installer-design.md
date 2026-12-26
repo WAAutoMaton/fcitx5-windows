@@ -8,10 +8,10 @@ x64 包使用 Inno Setup 7 生成 x64 EXE，安装到 `<ProgramFiles>/Fcitx5`，
 
 | CI 包名 | 运行库策略 |
 | --- | --- |
-| `Fcitx5-<run>-<edition>-x64-setup.exe` | 附带 Microsoft x64 VC++ Redistributable 与 Windows App Runtime 安装程序 |
-| `Fcitx5-<run>-<edition>-x64-no-runtime-setup.exe` | 需预先为当前用户安装上述 x64 运行库 |
-| `Fcitx5-<run>-<edition>-arm64-setup.exe` | 附带 Microsoft ARM64 VC++ Redistributable 与 ARM64 Windows App Runtime 安装程序 |
-| `Fcitx5-<run>-<edition>-arm64-no-runtime-setup.exe` | 需预先为当前用户安装上述 ARM64 运行库 |
+| `Fcitx5-<run>-<edition>-x86_64-setup.exe` | 附带 Microsoft x64 VC++ Redistributable 与 Windows App Runtime 安装程序 |
+| `Fcitx5-<run>-<edition>-x86_64-no-runtime-setup.exe` | 需预先为当前用户安装上述 x64 运行库 |
+| `Fcitx5-<run>-<edition>-aarch64-setup.exe` | 附带 Microsoft ARM64 VC++ Redistributable 与 ARM64 Windows App Runtime 安装程序 |
+| `Fcitx5-<run>-<edition>-aarch64-no-runtime-setup.exe` | 需预先为当前用户安装上述 ARM64 运行库 |
 
 四种 x64 安装包包含 x64 Core、x64/x86 TSF、x64 WebView2 离屏渲染进程（`render/Fcitx5Renderer.exe`）、Settings 及 x64 安装/升级 helper；四种 ARM64 安装包包含 ARM64 Core、ARM64X/x86 TSF、ARM64 WebView2 离屏渲染进程（`render/Fcitx5Renderer.exe`）、ARM64 Settings 及 ARM64 安装/升级 helper：
 
@@ -129,7 +129,7 @@ x64 安装器配置为 `SetupArchitecture=x64`、`ArchitecturesAllowed=x64os`、
 | `package-installer-arm64` | `base`/`full` × 含/不含 ARM64 运行库四路矩阵；核对两份运行库的 SHA256、PE 架构与微软签名，运行 `test-build-installer.ps1`、`test-installer-wizard.ps1`、`test-installer-restart.ps1`，构建 x86 Inno Setup 引导程序，校验 ARM64 Core + ARM64X/x86 TSF 及完整 `full`/`base` 插件与主题清单 |
 | `installer-smoke-x64` | 对 `base`/`full` 不含运行库包执行 `/VERYSILENT /MACHINEONLY=1` 静默安装、双架构 COM/profile/现代 category 双向检查与静默卸载清理 |
 | `installer-smoke-arm64` | 在原生 Windows 11 ARM 上运行 `base`/`full` 含运行库包的 x86 Setup 引导程序，验证 ARM64/ARM64X/x86 PE、ARM64X + x86 双向 TSF 注册（`System32`/`SysWOW64`）、内置运行库安装（含 `Fcitx5Settings.exe --runtime-check`）和卸载 |
-| `release` | 全部上游 job 通过且在 `master`（提交信息不含 `!release`）时发布四个 x64 EXE 与四个 ARM64 EXE 及对应 SHA256（共 16 个附件）至 `latest` 预发布 |
+| `release` | 全部上游 job 通过且在 `master`（提交信息不含 `!release`）时发布四个 `x86_64` EXE 与四个 `aarch64` EXE（共 8 个附件）至 `latest` 预发布 |
 
 当前 CI 不执行代码签名。CI/Nightly 安装包均声明 `UIELEMENTENABLED` 和 `IMMERSIVESUPPORT`，smoke 缺失现代声明会阻止发布。
 

@@ -2,6 +2,9 @@
 
 [English](README.md) | [简体中文](README_zh-cn.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
+> [!NOTE]
+> 本專案使用 AI 工具開發。如果您對此有所顧慮，或這不符合您的使用預期，建議暫不使用本專案，感謝理解。
+
 面向 AMD64 與 ARM64 的 Fcitx5 Windows 移植版本（持續開發中）。Core 在獨立處理程序中執行；x64 安裝套件使用 x64/x86 TSF DLL，Windows on Arm 安裝套件使用 **ARM64X** TSF DLL（同時涵蓋原生 ARM64 與 Prism 模擬的 x64 應用程式）及 x86 TSF DLL（涵蓋 32 位元應用程式），WinUI 3 設定程式負責管理輸入法清單與引擎選項。
 
 `base` 版提供拼音、雙拼和 `fcitx5-chinese-addons` 碼表輸入法；`full` 版額外提供 Hangul（韓語）、Mozc（日語）、Rime、SKK（日語）、溫州話、注音與 `fcitx5-table-extra`。CI 與 Nightly 發佈流程同時提供 x64 與 ARM64 的 `base`/`full` 安裝程式。
@@ -34,20 +37,20 @@
 
 ## 安裝
 
-[Nightly 發佈](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)提供四種 x64 安裝程式與四種 ARM64 安裝程式，並附帶 SHA256 校驗檔。x64 安裝程式適用於 Windows 10 x64 版本 1809（build 17763）及以上系統，包含 x64 Core、x64/x86 TSF DLL 與設定程式：
+[Nightly 發佈](https://github.com/WAAutoMaton/fcitx5-windows/releases/tag/latest)提供四種 x64 安裝程式與四種 ARM64 安裝程式。x64 安裝程式適用於 Windows 10 x64 版本 1809（build 17763）及以上系統，包含 x64 Core、x64/x86 TSF DLL 與設定程式：
 
 - `base`：內建 `fcitx5-chinese-addons` 與 3 套深淺色自動調整的 WebView 主題（`macos-default`、`win11-fluent`、`black-gold`）。
 - `full`：內建 `fcitx5-chinese-addons`、`fcitx5-hangul`、`fcitx5-mozc`、`fcitx5-rime`、`fcitx5-skk`、`fcitx5-table-extra`、`fcitx5-wenzhounese` 與 `fcitx5-zhuyin`，並額外附帶來自 `fcitx5-theme-collection` 的 10 套深淺色自動調整 WebView 主題。
 
 每種版本均提供兩種執行階段組合：
 
-- `Fcitx5-<run>-<base|full>-x64-setup.exe`：隨附 Visual C++ 與 Windows App Runtime 安裝程式。
-- `Fcitx5-<run>-<base|full>-x64-no-runtime-setup.exe`：需事先為目前使用者安裝 Visual C++ 執行階段與 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`。
+- `Fcitx5-<run>-<base|full>-x86_64-setup.exe`：隨附 Visual C++ 與 Windows App Runtime 安裝程式。
+- `Fcitx5-<run>-<base|full>-x86_64-no-runtime-setup.exe`：需事先為目前使用者安裝 Visual C++ 執行階段與 x64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`。
 
 ARM64 `base`/`full` 安裝程式亦各自提供兩種執行階段組合（適用於 Windows 11 ARM64 build 22000 及以上系統）：
 
-- `Fcitx5-<run>-<base|full>-arm64-setup.exe`：隨附 ARM64 Visual C++ 與 Windows App Runtime 安裝程式。
-- `Fcitx5-<run>-<base|full>-arm64-no-runtime-setup.exe`：需事先為目前使用者安裝 ARM64 Visual C++ 執行階段與 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`。
+- `Fcitx5-<run>-<base|full>-aarch64-setup.exe`：隨附 ARM64 Visual C++ 與 Windows App Runtime 安裝程式。
+- `Fcitx5-<run>-<base|full>-aarch64-no-runtime-setup.exe`：需事先為目前使用者安裝 ARM64 Visual C++ 執行階段與 ARM64 Windows App SDK 1.8 Framework/DDLM >= `8000.994.2142.0`。
 
 ARM64 套件使用可在 Windows on Arm x86 模擬環境執行的 x86 Inno Setup 引導程式。安裝後的 Core、Renderer、設定程式、輔助工具與外掛程式皆為原生 ARM64；`tsf/fcitx5-arm64.dll` 為 **ARM64X** 混合二進位檔（同時涵蓋原生 ARM64 與 Prism 模擬的 x64 處理程序），並隨附 `tsf/x86/fcitx5-x86.dll` 涵蓋 32 位元應用程式，全部共用 ARM64 Core。微軟執行階段安裝程式皆已鎖定 SHA256 與簽章。x64 套件則維持 x64 Core 與 x64/x86 TSF DLL。安裝程式會將完整執行目錄部署至 Program Files，為執行安裝的使用者設定輸入法並啟動 Core。登入時啟動預設不勾選，且會遵守手動停止服務的狀態。詳見[安裝程式設計](docs/windows-installer-design.md)。
 
