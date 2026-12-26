@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "description": "SHA256-pinned Boost.Locale source archives matched to the installed Boost headers. Add a new entry only after verifying the corresponding boostorg/locale release archive and the minimal message-facet source layout.",
+  "sourceFiles": [
+    "src/shared/message.cpp",
+    "src/shared/mo_lambda.cpp",
+    "src/shared/ids.cpp",
+    "src/encoding/codepage.cpp",
+    "src/util/encoding.cpp",
+    "src/util/locale_data.cpp"
+  ],
+  "entries": [
+    {
+      "boostVersion": "1.92.0",
+      "boostVersionMacro": "109200",
+      "localeTag": "boost-1.92.0",
+      "url": "https://codeload.github.com/boostorg/locale/tar.gz/refs/tags/boost-1.92.0",
+      "sha256": "78d1091559daf640703b6717a0743c305c7a66d0f38ec7f5ff5b60f42b7d5d9c"
+    },
+    {
+      "boostVersion": "1.93.0",
+      "boostVersionMacro": "109300",
+      "localeTag": "boost-1.93.0",
+      "url": "https://codeload.github.com/boostorg/locale/tar.gz/refs/tags/boost-1.93.0",
+      "sha256": "ef34956c5005aa91fd067b8faa95b3ebdde823d126c5a334c9ec46a4a77fdbe4"
+    }
+  ]
+}
