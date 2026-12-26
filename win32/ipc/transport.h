@@ -3,7 +3,6 @@
 #include "protocol.h"
 #include <windows.h>
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <new>
@@ -114,12 +113,10 @@ struct Win32PipeIo {
 // Deadline shared by the header and payload reads of one frame. INFINITE is
 // kept distinct from a finite tick count so that timeouts never wrap. A zero
 // timeout remains a poll (zero wait) rather than an already-expired budget.
-template <typename Io>
-class FrameDeadline {
+template <typename Io> class FrameDeadline {
   public:
     explicit FrameDeadline(DWORD timeout)
-        : infinite_(timeout == INFINITE),
-          poll_(timeout == 0),
+        : infinite_(timeout == INFINITE), poll_(timeout == 0),
           deadline_(infinite_ || poll_ ? 0 : Io::tickCount() + timeout) {}
 
     DWORD remaining() const {
@@ -151,8 +148,8 @@ enum class ReadResult { Completed, TimedOut, Stopped, Failed };
 template <typename Io>
 inline ReadResult waitRead(HANDLE pipe, void *buffer, DWORD size,
                            OVERLAPPED &operation, DWORD &transferred,
-                           const FrameDeadline<Io> &deadline,
-                           HANDLE stopEvent, bool &moreData) {
+                           const FrameDeadline<Io> &deadline, HANDLE stopEvent,
+                           bool &moreData) {
     transferred = 0;
     moreData = false;
     // A previous stage may have consumed the whole shared budget. Reject an
@@ -235,14 +232,14 @@ inline ReadResult waitRead(HANDLE pipe, void *buffer, DWORD size,
     return ReadResult::Completed;
 }
 
-inline void invalidFrame() { SetLastError(ERROR_INVALID_DATA); }
-
 template <typename Io>
 inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
                           HANDLE stopEvent, DWORD maxPayload) {
     // Clamp to the protocol limit so the limit is enforced even if a caller
     // passes a larger value. This is validation only; no buffer is sized by it.
-    maxPayload = std::min<DWORD>(maxPayload, kMaxPayloadSize);
+    if (maxPayload > kMaxPayloadSize) {
+        maxPayload = kMaxPayloadSize;
+    }
     const FrameDeadline<Io> deadline(timeout);
     // A single event is reused for both reads of this frame.
     OVERLAPPED operation{};
@@ -255,24 +252,28 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
         SetLastError(error);
         return false;
     };
+    const auto resetFrame = [&frame] {
+        frame.type = MessageType::Error;
+        frame.requestId = 0;
+        frame.contextId = 0;
+        frame.payload.clear();
+    };
 
     // Read exactly the fixed header from the current message. In message mode
     // ERROR_MORE_DATA is expected when the message also carries a payload.
     std::array<uint8_t, kHeaderSize> header{};
     DWORD transferred = 0;
     bool moreData = false;
-    auto result = waitRead<Io>(pipe, header.data(),
-                               static_cast<DWORD>(header.size()), operation,
-                               transferred, deadline, stopEvent, moreData);
+    auto result =
+        waitRead<Io>(pipe, header.data(), static_cast<DWORD>(header.size()),
+                     operation, transferred, deadline, stopEvent, moreData);
     if (result != ReadResult::Completed) {
         return fail(GetLastError());
     }
     // The operation must have produced exactly the 28-byte header. Whether
     // ERROR_MORE_DATA is set is checked after parsing payloadSize below.
     if (transferred != kHeaderSize) {
-        CloseHandle(operation.hEvent);
-        invalidFrame();
-        return false;
+        return fail(ERROR_INVALID_DATA);
     }
 
     uint32_t magic = 0;
@@ -287,27 +288,19 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
                         reader.u64(requestId) && reader.u64(contextId) &&
                         reader.remaining() == 0;
     if (!parsed || magic != kMagic) {
-        CloseHandle(operation.hEvent);
-        invalidFrame();
-        return false;
+        return fail(ERROR_INVALID_DATA);
     }
     if (version != kVersion) {
-        CloseHandle(operation.hEvent);
-        SetLastError(ERROR_REVISION_MISMATCH);
-        return false;
+        return fail(ERROR_REVISION_MISMATCH);
     }
-    if (payloadSize > std::min<DWORD>(maxPayload, kMaxPayloadSize)) {
-        CloseHandle(operation.hEvent);
-        invalidFrame();
-        return false;
+    if (payloadSize > maxPayload) {
+        return fail(ERROR_INVALID_DATA);
     }
     // A message that ends at the header cannot carry the declared payload.
     // Reject it here so a subsequent read never sees payload bytes as a new
     // frame header.
     if (payloadSize != 0 && !moreData) {
-        CloseHandle(operation.hEvent);
-        invalidFrame();
-        return false;
+        return fail(ERROR_INVALID_DATA);
     }
 
     if (payloadSize == 0) {
@@ -315,9 +308,7 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
         // header must have ended its message; trailing bytes would
         // desynchronize the next read and are rejected here.
         if (moreData) {
-            CloseHandle(operation.hEvent);
-            invalidFrame();
-            return false;
+            return fail(ERROR_INVALID_DATA);
         }
         frame.type = static_cast<MessageType>(type);
         frame.requestId = requestId;
@@ -332,9 +323,7 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
     try {
         frame.payload.resize(payloadSize);
     } catch (const std::bad_alloc &) {
-        CloseHandle(operation.hEvent);
-        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return false;
+        return fail(ERROR_NOT_ENOUGH_MEMORY);
     }
 
     result = waitRead<Io>(pipe, frame.payload.data(), payloadSize, operation,
@@ -343,24 +332,14 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
         const auto error = GetLastError();
         // Do not publish partially received data or a mix of old metadata
         // with a truncated payload.
-        frame.type = MessageType::Error;
-        frame.requestId = 0;
-        frame.contextId = 0;
-        frame.payload.clear();
-        CloseHandle(operation.hEvent);
-        SetLastError(error);
-        return false;
+        resetFrame();
+        return fail(error);
     }
-    const bool valid = transferred == payloadSize && !moreData;
+    if (transferred != payloadSize || moreData) {
+        resetFrame();
+        return fail(ERROR_INVALID_DATA);
+    }
     CloseHandle(operation.hEvent);
-    if (!valid) {
-        frame.type = MessageType::Error;
-        frame.requestId = 0;
-        frame.contextId = 0;
-        frame.payload.clear();
-        invalidFrame();
-        return false;
-    }
     frame.type = static_cast<MessageType>(type);
     frame.requestId = requestId;
     frame.contextId = contextId;
@@ -372,8 +351,8 @@ inline bool readFrameWith(HANDLE pipe, Frame &frame, DWORD timeout,
 inline bool readFrame(HANDLE pipe, Frame &frame, DWORD timeout,
                       HANDLE stopEvent = nullptr,
                       DWORD maxPayload = kMaxPayloadSize) {
-    return detail::readFrameWith<detail::Win32PipeIo>(
-        pipe, frame, timeout, stopEvent, maxPayload);
+    return detail::readFrameWith<detail::Win32PipeIo>(pipe, frame, timeout,
+                                                      stopEvent, maxPayload);
 }
 
 inline bool writeFrame(HANDLE pipe, const Frame &frame, DWORD timeout,

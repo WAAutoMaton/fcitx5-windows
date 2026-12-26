@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <chrono>
-#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -25,18 +23,18 @@ struct PipePair {
         if (bufferSize == 0) {
             bufferSize = kHeaderSize + kMaxPayloadSize;
         }
-        server = CreateNamedPipeW(
-            name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
-                PIPE_REJECT_REMOTE_CLIENTS,
-            1, bufferSize, bufferSize, 0, nullptr);
+        server = CreateNamedPipeW(name.c_str(),
+                                  PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                                  PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE |
+                                      PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                  1, bufferSize, bufferSize, 0, nullptr);
         assert(server != INVALID_HANDLE_VALUE);
         OVERLAPPED connect{};
         connect.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         assert(connect.hEvent);
-        client = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                             nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED,
-                             nullptr);
+        client =
+            CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
         assert(client != INVALID_HANDLE_VALUE);
         const auto connected = ConnectNamedPipe(server, &connect);
         if (!connected) {
@@ -124,8 +122,7 @@ void copyBytes(void *buffer, DWORD size, const std::vector<uint8_t> &src,
 struct FakeIo {
     using ReadFn =
         std::function<BOOL(HANDLE, void *, DWORD, DWORD *, OVERLAPPED *)>;
-    using ResultFn =
-        std::function<BOOL(HANDLE, OVERLAPPED *, DWORD *, BOOL)>;
+    using ResultFn = std::function<BOOL(HANDLE, OVERLAPPED *, DWORD *, BOOL)>;
     using TickFn = std::function<ULONGLONG()>;
 
     static inline ReadFn readImpl;
@@ -214,8 +211,8 @@ void testPayloadLimits() {
     // before any allocation or payload read).
     {
         PipePair oversized(L"protocol-limit");
-        writeRaw(oversized.server, frameBytes(MessageType::Ack, 3, 0,
-                                              kMaxPayloadSize + 1));
+        writeRaw(oversized.server,
+                 frameBytes(MessageType::Ack, 3, 0, kMaxPayloadSize + 1));
         Frame rejected;
         assert(!readFrame(oversized.client, rejected, 5000));
         assert(GetLastError() == ERROR_INVALID_DATA);
@@ -225,10 +222,22 @@ void testPayloadLimits() {
     // Header advertising more than a caller-provided limit.
     {
         PipePair oversized(L"custom-limit");
-        writeRaw(oversized.server,
-                 frameBytes(MessageType::Ack, 4, 0, 4097));
+        writeRaw(oversized.server, frameBytes(MessageType::Ack, 4, 0, 4097));
         Frame rejected;
         assert(!readFrame(oversized.client, rejected, 5000, nullptr, 4096));
+        assert(GetLastError() == ERROR_INVALID_DATA);
+        assert(rejected.payload.empty());
+    }
+
+    // Caller passing a limit above kMaxPayloadSize must still be clamped to
+    // the protocol maximum.
+    {
+        PipePair clamped(L"clamped-limit");
+        writeRaw(clamped.server,
+                 frameBytes(MessageType::Ack, 5, 0, kMaxPayloadSize + 1));
+        Frame rejected;
+        assert(!readFrame(clamped.client, rejected, 5000, nullptr,
+                          kMaxPayloadSize + 1024));
         assert(GetLastError() == ERROR_INVALID_DATA);
         assert(rejected.payload.empty());
     }
@@ -244,16 +253,16 @@ void testMalformedFrames() {
     }
     {
         PipePair pipes(L"bad-magic");
-        writeRaw(pipes.server, frameBytes(MessageType::Ack, 1, 0, 0,
-                                          kVersion, kMagic + 1));
+        writeRaw(pipes.server,
+                 frameBytes(MessageType::Ack, 1, 0, 0, kVersion, kMagic + 1));
         Frame frame;
         assert(!readFrame(pipes.client, frame, 5000));
         assert(GetLastError() == ERROR_INVALID_DATA);
     }
     {
         PipePair pipes(L"bad-version");
-        writeRaw(pipes.server, frameBytes(MessageType::Ack, 1, 0, 0,
-                                          kVersion - 1));
+        writeRaw(pipes.server,
+                 frameBytes(MessageType::Ack, 1, 0, 0, kVersion - 1));
         Frame frame;
         assert(!readFrame(pipes.client, frame, 5000));
         assert(GetLastError() == ERROR_REVISION_MISMATCH);
@@ -316,8 +325,8 @@ void testImmediateCompletionPaths() {
             return TRUE;
         };
         Frame frame;
-        assert(detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                             5000, nullptr, kMaxPayloadSize));
         checkFrame(frame, MessageType::Ack, 11, 22, {});
         assert(FakeIo::readCalls == 1);
     }
@@ -345,8 +354,8 @@ void testImmediateCompletionPaths() {
             return TRUE;
         };
         Frame frame;
-        assert(detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                             5000, nullptr, kMaxPayloadSize));
         checkFrame(frame, MessageType::KeyReply, 33, 44,
                    {0xde, 0xad, 0xbe, 0xef, 0x00});
         assert(FakeIo::readCalls == 2);
@@ -376,8 +385,8 @@ void testImmediateCompletionPaths() {
             return TRUE;
         };
         Frame frame;
-        assert(detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                             5000, nullptr, kMaxPayloadSize));
         checkFrame(frame, MessageType::KeyReply, 55, 66, {0x01, 0x02});
     }
 
@@ -395,8 +404,9 @@ void testImmediateCompletionPaths() {
         frame.requestId = 5;
         frame.contextId = 6;
         frame.payload = {9};
-        assert(!detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(!detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1),
+                                              frame, 5000, nullptr,
+                                              kMaxPayloadSize));
         assert(GetLastError() == ERROR_BROKEN_PIPE);
         assert(frame.type == MessageType::KeyReply && frame.requestId == 5 &&
                frame.contextId == 6 &&
@@ -428,8 +438,8 @@ void testPendingCompletionPaths() {
         SetLastError(ERROR_IO_PENDING);
         return FALSE;
     };
-    FakeIo::resultImpl = [&resultIndex](HANDLE, OVERLAPPED *, DWORD *transferred,
-                                        BOOL wait) -> BOOL {
+    FakeIo::resultImpl = [&resultIndex](HANDLE, OVERLAPPED *,
+                                        DWORD *transferred, BOOL wait) -> BOOL {
         if (wait) {
             *transferred = 0;
             return TRUE;
@@ -469,8 +479,9 @@ void testPendingCompletionPaths() {
             return FALSE;
         };
         Frame failed;
-        assert(!detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), failed, 5000, nullptr, kMaxPayloadSize));
+        assert(!detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1),
+                                              failed, 5000, nullptr,
+                                              kMaxPayloadSize));
         assert(GetLastError() == ERROR_BROKEN_PIPE);
         assert(failed.payload.empty());
     }
@@ -523,14 +534,15 @@ void testSharedDeadlineBudget() {
             return TRUE;
         };
         Frame frame;
-        assert(detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 0, nullptr, kMaxPayloadSize));
+        assert(detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1), frame,
+                                             0, nullptr, kMaxPayloadSize));
         checkFrame(frame, MessageType::Ack, 2, 0, {});
     }
 }
 
 void testPendingPayloadTimeout() {
     FakeIo::reset();
+    FakeIo::tickImpl = [] { return GetTickCount64(); };
     const auto header = frameBytes(MessageType::Ack, 1, 0, 64);
     FakeIo::readImpl = [&header](HANDLE, void *buffer, DWORD size,
                                  DWORD *bytesRead, OVERLAPPED *) -> BOOL {
@@ -630,8 +642,9 @@ void testFrameStateConsistency() {
         frame.requestId = 55;
         frame.contextId = 66;
         frame.payload = {1, 2, 3};
-        assert(!detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(!detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1),
+                                              frame, 5000, nullptr,
+                                              kMaxPayloadSize));
         assert(GetLastError() == ERROR_INVALID_DATA);
         assert(frame.type == MessageType::KeyReply && frame.requestId == 55 &&
                frame.contextId == 66 &&
@@ -661,11 +674,50 @@ void testFrameStateConsistency() {
         frame.requestId = 55;
         frame.contextId = 66;
         frame.payload = {1, 2, 3};
-        assert(!detail::readFrameWith<FakeIo>(
-            reinterpret_cast<HANDLE>(1), frame, 5000, nullptr, kMaxPayloadSize));
+        assert(!detail::readFrameWith<FakeIo>(reinterpret_cast<HANDLE>(1),
+                                              frame, 5000, nullptr,
+                                              kMaxPayloadSize));
         assert(GetLastError() == ERROR_INVALID_DATA);
         assert(frame.type == MessageType::Error && frame.requestId == 0 &&
                frame.contextId == 0 && frame.payload.empty());
+    }
+}
+
+void testAsyncPipePendingReads() {
+    // Exercise a real overlapped message-mode pipe where the header read
+    // enters ERROR_IO_PENDING before the peer writes the message, and then
+    // completes asynchronously with ERROR_MORE_DATA followed by the payload.
+    {
+        PipePair pipes(L"async-pending-small");
+        const std::vector<uint8_t> payload(64, 0x3c);
+        Frame received;
+        bool ok = false;
+        std::thread reader(
+            [&] { ok = readFrame(pipes.client, received, 5000); });
+        Sleep(20);
+        writeValidFrame(pipes.server, MessageType::KeyReply, 301, 401, payload);
+        reader.join();
+        assert(ok);
+        checkFrame(received, MessageType::KeyReply, 301, 401, payload);
+    }
+
+    // Exercise a message significantly larger than the pipe buffer so the
+    // kernel must stream the payload while the reader drains it asynchronously.
+    {
+        PipePair pipes(L"async-pending-large", 4096);
+        std::vector<uint8_t> payload(65536);
+        for (size_t i = 0; i < payload.size(); ++i) {
+            payload[i] = static_cast<uint8_t>((i * 31 + 7) & 0xff);
+        }
+        Frame received;
+        bool ok = false;
+        std::thread reader(
+            [&] { ok = readFrame(pipes.client, received, 5000); });
+        Sleep(20);
+        writeValidFrame(pipes.server, MessageType::KeyReply, 302, 402, payload);
+        reader.join();
+        assert(ok);
+        checkFrame(received, MessageType::KeyReply, 302, 402, payload);
     }
 }
 
@@ -730,6 +782,7 @@ int main() {
     testValidFrames();
     testPayloadLimits();
     testMalformedFrames();
+    testAsyncPipePendingReads();
     testTimeoutAndCancellation();
     testImmediateCompletionPaths();
     testPendingCompletionPaths();
