@@ -44,6 +44,101 @@ uint64_t create(fcitx::PipeClient &client) {
     return context;
 }
 
+void checkRawErrorContract() {
+    namespace ipc = fcitx::win32::ipc;
+    using ipc::MessageType;
+    HANDLE pipe =
+        CreateFileW(ipc::pipeName().c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                    nullptr, OPEN_EXISTING, ipc::kPipeClientFlags, nullptr);
+    require(pipe != INVALID_HANDLE_VALUE,
+            "raw error-contract pipe connection failed");
+    auto exchange = [pipe](ipc::Frame &frame) {
+        require(ipc::writeFrame(pipe, frame, 1000) &&
+                    ipc::readFrame(pipe, frame, 2000),
+                "raw error-contract frame exchange failed");
+    };
+    ipc::Frame frame;
+    frame.type = MessageType::Hello;
+    frame.requestId = 1;
+    exchange(frame);
+    require(frame.type == MessageType::HelloReply && frame.requestId == 1 &&
+                frame.contextId == 0,
+            "raw Hello handshake failed");
+
+    frame = {};
+    frame.type = MessageType::CreateContext;
+    frame.requestId = 2;
+    {
+        ipc::Writer writer;
+        writer.string("raw-error-probe");
+        writer.u64(1ULL << 1);
+        frame.payload = writer.take();
+    }
+    exchange(frame);
+    require(frame.type == MessageType::CreateContextReply &&
+                frame.requestId == 2 && frame.contextId != 0,
+            "raw CreateContext failed");
+    const auto context = frame.contextId;
+    ipc::Reader contextReader(frame.payload.data(), frame.payload.size());
+    uint64_t payloadContext = 0;
+    require(contextReader.u64(payloadContext) && payloadContext == context &&
+                contextReader.remaining() == 0,
+            "raw CreateContext payload mismatch");
+
+    ipc::ErrorReply error;
+    frame = {};
+    frame.type = static_cast<MessageType>(60000);
+    frame.requestId = 3;
+    frame.contextId = context;
+    exchange(frame);
+    require(frame.type == MessageType::Error && frame.requestId == 3 &&
+                frame.contextId == context &&
+                ipc::decodeErrorReply(frame.payload, error) &&
+                error.code == ipc::IpcErrorCode::UnsupportedMessage &&
+                !error.message.empty(),
+            "unsupported message did not return UnsupportedMessage");
+
+    frame = {};
+    frame.type = MessageType::CreateContext;
+    frame.requestId = 4;
+    {
+        ipc::Writer writer;
+        writer.string("missing-capabilities");
+        frame.payload = writer.take();
+    }
+    exchange(frame);
+    require(frame.type == MessageType::Error && frame.requestId == 4 &&
+                ipc::decodeErrorReply(frame.payload, error) &&
+                error.code == ipc::IpcErrorCode::InvalidRequest,
+            "malformed CreateContext did not return InvalidRequest");
+
+    frame = {};
+    frame.type = MessageType::SetMode;
+    frame.requestId = 5;
+    frame.contextId = context;
+    {
+        ipc::Writer writer;
+        writer.u8(1);
+        frame.payload = writer.take();
+    }
+    exchange(frame);
+    require(frame.type == MessageType::Error && frame.requestId == 5 &&
+                ipc::decodeErrorReply(frame.payload, error) &&
+                error.code == ipc::IpcErrorCode::ContextNotFocused,
+            "unfocused context did not return ContextNotFocused");
+
+    frame = {};
+    frame.type = MessageType::FocusIn;
+    frame.requestId = 6;
+    frame.contextId = 0xffffffffULL;
+    exchange(frame);
+    require(frame.type == MessageType::Error && frame.requestId == 6 &&
+                ipc::decodeErrorReply(frame.payload, error) &&
+                error.code == ipc::IpcErrorCode::AccessDenied,
+            "unknown context did not return generic AccessDenied");
+    CloseHandle(pipe);
+}
+
 } // namespace
 
 int main(int argumentCount, char **arguments) {
@@ -228,6 +323,66 @@ int main(int argumentCount, char **arguments) {
         fcitx::PipeClient::KeyReply unauthorized;
         require(!second.setMode(context, false, unauthorized),
                 "cross-connection context access allowed");
+        {
+            namespace ipc = fcitx::win32::ipc;
+            fcitx::IpcError error;
+            const std::string foreignMessage = [&] {
+                require(!second.setMode(context, false, unauthorized, &error),
+                        "cross-connection context access allowed");
+                require(error.kind == fcitx::IpcFailureKind::Remote &&
+                            error.code == ipc::IpcErrorCode::AccessDenied,
+                        "foreign context denial differs from generic "
+                        "AccessDenied");
+                return error.message;
+            }();
+            require(client.connected() && second.connected(),
+                    "context ownership error disconnected the pipe");
+            require(!client.focusIn(0xffffffffffffULL, &error) &&
+                        error.kind == fcitx::IpcFailureKind::Remote &&
+                        error.code == ipc::IpcErrorCode::AccessDenied &&
+                        error.message == foreignMessage,
+                    "unknown context denial is externally distinguishable");
+            require(client.connected(),
+                    "unknown context disconnected the pipe");
+            fcitx::PipeClient::KeyReply keyReply;
+            require(!client.key(context, false, 'A', 0, 0, 0, keyReply,
+                                0x110000, &error) &&
+                        error.kind == fcitx::IpcFailureKind::Remote &&
+                        error.code == ipc::IpcErrorCode::InvalidRequest,
+                    "invalid key payload did not return InvalidRequest");
+            require(!client.candidateAction(context, 0xdeadbeefULL,
+                                            ipc::CandidateAction::Select, 0,
+                                            keyReply, &error) &&
+                        error.kind == fcitx::IpcFailureKind::Remote &&
+                        error.code == ipc::IpcErrorCode::StaleCandidate,
+                    "stale generation did not return StaleCandidate");
+            require(client.connected(),
+                    "stale candidate disconnected the pipe");
+            require(client.poll(context, keyReply),
+                    "candidate snapshot failed");
+            require(keyReply.candidateGeneration &&
+                        !keyReply.candidates.empty(),
+                    "no live candidate generation for index check");
+            require(!client.candidateAction(
+                        context, keyReply.candidateGeneration,
+                        ipc::CandidateAction::Select, 9999, keyReply, &error) &&
+                        error.kind == fcitx::IpcFailureKind::Remote &&
+                        error.code == ipc::IpcErrorCode::InvalidCandidate,
+                    "invalid candidate index did not return InvalidCandidate");
+            fcitx::PipeClient idle;
+            uint64_t idleContext = 0;
+            require(idle.connect() &&
+                        idle.createContext(1ULL << 1, idleContext),
+                    "unfocused context creation failed");
+            require(!idle.key(idleContext, false, 'A', 0, 0, 0, keyReply, 0,
+                              &error) &&
+                        error.kind == fcitx::IpcFailureKind::Remote &&
+                        error.code == ipc::IpcErrorCode::ContextNotFocused,
+                    "unfocused context did not return ContextNotFocused");
+            require(idle.destroyContext(idleContext),
+                    "unfocused context cleanup failed");
+            checkRawErrorContract();
+        }
         require(client.focusOut(context) && client.destroyContext(context),
                 "context destruction failed");
         require(second.focusOut(secondContext) &&
