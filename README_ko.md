@@ -2,6 +2,9 @@
 
 [English](README.md) | [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md)
 
+> [!NOTE]
+> 이 프로젝트는 AI 도구를 사용하여 개발되었습니다. 이에 대해 우려가 있으시거나 기대에 맞지 않는 경우, 사용하지 않으시는 것을 권장드립니다. 양해해 주셔서 감사합니다.
+
 AMD64 및 ARM64용으로 개발 중인 Fcitx5 Windows 이식 버전입니다. Core는 별도의 프로세스로 실행되며, x64 패키지는 x64/x86 TSF DLL을, Windows on Arm 패키지는 **ARM64X** TSF DLL(네이티브 ARM64 및 Prism 에뮬레이션 x64 앱 모두 지원)과 32비트 앱용 x86 TSF DLL을 제공합니다. WinUI 3 설정 앱이 입력기와 엔진 옵션을 관리합니다.
 
 `base` 에디션은 병음(Pinyin), 쌍병음(Shuangpin) 및 `fcitx5-chinese-addons` 테이블 입력기를 제공합니다. `full` 에디션에는 Hangul(한국어), Mozc(일본어), Rime, SKK(일본어), 원저우어(Wenzhounese), 주음(Zhuyin) 및 `fcitx5-table-extra`가 추가됩니다. CI 및 Nightly 릴리스에서는 x64와 ARM64 모두의 `base`/`full` 설치 프로그램을 배포합니다.

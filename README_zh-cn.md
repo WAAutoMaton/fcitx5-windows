@@ -2,6 +2,9 @@
 
 [English](README.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
+> [!NOTE]
+> 本项目使用 AI 工具开发。如果您对此有所顾虑，或这不符合您的使用预期，建议暂不使用本项目，感谢理解。
+
 面向 AMD64 和 ARM64 的 Fcitx5 Windows 移植版本（持续开发中）。Core 在独立进程中运行；x64 包使用 x64/x86 TSF DLL，Windows on Arm 包使用 **ARM64X** TSF DLL（同时覆盖原生 ARM64 与 Prism 模拟 x64 应用）以及 x86 TSF DLL（覆盖 32 位应用），WinUI 3 设置程序管理输入法列表和引擎配置。
 
 `base` 版提供拼音、双拼和 `fcitx5-chinese-addons` 码表输入法；`full` 版额外提供 Hangul（韩语）、Mozc（日语）、Rime、SKK（日语）、温州话、注音和 `fcitx5-table-extra`。CI/Nightly 同时发布 x64 和 ARM64 的 `base`/`full` 安装包。

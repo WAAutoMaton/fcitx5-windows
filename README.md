@@ -2,6 +2,11 @@
 
 [简体中文](README_zh-cn.md) | [繁體中文](README_zh-tw.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
 
+> [!NOTE]
+> This project is developed using AI tools. If you have concerns about this or
+> it does not align with your expectations, you may prefer not to use this
+> project. Thank you for your understanding.
+
 An in-progress Windows port of Fcitx5 for AMD64 and ARM64. Core runs in a
 separate process; x64 packages ship x64 and x86 TSF DLLs, while Windows on Arm
 packages ship an **ARM64X** TSF DLL (covering both native ARM64 and
