@@ -189,6 +189,33 @@ int main() {
             assert(entry.file_size() <= options.rotateBytes);
     }
 
+    // Equal filesystem timestamps (e.g. multiple rotations within one Windows
+    // timestamp tick) must evict highest rotation indices first and keep the
+    // active .log and newest .log.1 files.
+    options.directory = root / "equal-mtime-eviction";
+    options.processBytes = 2048;
+    options.directoryBytes = 4096;
+    std::filesystem::create_directories(options.directory);
+    {
+        const auto sameTime = std::filesystem::file_time_type::clock::now();
+        const auto currentLog = options.directory / "core-20261120.log";
+        const auto rotated1 = options.directory / "core-20261120.log.1";
+        const auto rotated2 = options.directory / "core-20261120.log.2";
+        const auto rotated3 = options.directory / "core-20261120.log.3";
+        for (const auto &path : {currentLog, rotated1, rotated2, rotated3}) {
+            put(path, 1024);
+            std::filesystem::last_write_time(path, sameTime);
+        }
+        diagnostic::Logger logger("core", {}, options);
+        logger.maintain();
+        assert(logger.flush(5s));
+        assert(logger.status().totalBytes <= options.processBytes);
+        assert(std::filesystem::exists(currentLog));
+        assert(std::filesystem::exists(rotated1));
+        assert(!std::filesystem::exists(rotated2));
+        assert(!std::filesystem::exists(rotated3));
+    }
+
     options.directory = root / "capacity";
     options.directoryBytes = 128;
     std::filesystem::create_directories(options.directory);

@@ -5,7 +5,9 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <limits>
 #include <mutex>
+#include <optional>
 #include <shlobj.h>
 #include <stdexcept>
 #include <vector>
@@ -94,9 +96,12 @@ const char *levelName(Level level) {
     }
     return "info";
 }
-} // namespace
+struct ParsedLogName {
+    std::string_view date;
+    uint64_t rotation = 0;
+};
 
-bool ownedLogName(std::string_view name) noexcept {
+std::optional<ParsedLogName> parseOwnedLogName(std::string_view name) noexcept {
     if (name.starts_with("core-")) {
         name.remove_prefix(5);
     } else if (name.starts_with("fcitx5-")) {
@@ -107,17 +112,37 @@ bool ownedLogName(std::string_view name) noexcept {
         else if (name.starts_with("settings-"))
             name.remove_prefix(9);
         else
-            return false;
+            return std::nullopt;
         const auto separator = name.find('-');
         if (separator == name.npos || !digits(name.substr(0, separator)))
-            return false;
+            return std::nullopt;
         name.remove_prefix(separator + 1);
     }
     if (name.size() < 12 || !digits(name.substr(0, 8)) ||
         name.substr(8, 4) != ".log")
-        return false;
+        return std::nullopt;
+    const auto date = name.substr(0, 8);
     name.remove_prefix(12);
-    return name.empty() || (name.front() == '.' && digits(name.substr(1)));
+    if (name.empty())
+        return ParsedLogName{date, 0};
+    if (name.front() != '.')
+        return std::nullopt;
+    const auto suffix = name.substr(1);
+    if (!digits(suffix))
+        return std::nullopt;
+    uint64_t rotation = 0;
+    const auto [ptr, ec] =
+        std::from_chars(suffix.data(), suffix.data() + suffix.size(), rotation);
+    if (ec == std::errc::result_out_of_range)
+        rotation = std::numeric_limits<uint64_t>::max();
+    else if (ec != std::errc{} || ptr != suffix.data() + suffix.size())
+        return std::nullopt;
+    return ParsedLogName{date, rotation};
+}
+} // namespace
+
+bool ownedLogName(std::string_view name) noexcept {
+    return parseOwnedLogName(name).has_value();
 }
 
 struct Logger::Impl : std::enable_shared_from_this<Impl> {
@@ -275,6 +300,8 @@ struct Logger::Impl : std::enable_shared_from_this<Impl> {
         struct File {
             std::filesystem::path path;
             std::filesystem::file_time_type modified;
+            std::string date;
+            uint64_t rotation;
             uintmax_t size;
             bool own;
         };
@@ -291,7 +318,8 @@ struct Logger::Impl : std::enable_shared_from_this<Impl> {
                 continue;
             const auto utf8Name = entry.path().filename().u8string();
             const std::string name(utf8Name.begin(), utf8Name.end());
-            if (!ownedLogName(name))
+            const auto parsed = parseOwnedLogName(name);
+            if (!parsed)
                 continue;
             const auto modified = entry.last_write_time(ec);
             if (ec)
@@ -309,7 +337,8 @@ struct Logger::Impl : std::enable_shared_from_this<Impl> {
             // files.
             ec.clear();
             const bool own = !engine && name.starts_with(prefix);
-            files.push_back({entry.path(), modified, size, own});
+            files.push_back({entry.path(), modified, std::string(parsed->date),
+                             parsed->rotation, size, own});
             total += size;
             if (own)
                 ownTotal += size;
@@ -318,12 +347,19 @@ struct Logger::Impl : std::enable_shared_from_this<Impl> {
         if (ec)
             fail(static_cast<DWORD>(ec.value()));
         std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) {
-            return a.modified < b.modified;
+            if (a.modified != b.modified)
+                return a.modified < b.modified;
+            if (a.date != b.date)
+                return a.date < b.date;
+            if (a.rotation != b.rotation)
+                return a.rotation > b.rotation;
+            return a.path < b.path;
         });
         for (const auto &entry : files) {
-            if (entry.path == currentPath ||
-                (total <= options.directoryBytes &&
-                 (!entry.own || ownTotal <= options.processBytes)))
+            const bool isActive = entry.path == currentPath ||
+                                  (enabled && entry.path == lastPath);
+            if (isActive || (total <= options.directoryBytes &&
+                             (!entry.own || ownTotal <= options.processBytes)))
                 continue;
             const auto removed = std::filesystem::remove(entry.path, ec);
             if (removed || !ec) {

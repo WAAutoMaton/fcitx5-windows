@@ -47,14 +47,26 @@ uint64_t create(fcitx::PipeClient &client) {
 void checkRawErrorContract() {
     namespace ipc = fcitx::win32::ipc;
     using ipc::MessageType;
-    HANDLE pipe =
-        CreateFileW(ipc::pipeName().c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                    nullptr, OPEN_EXISTING, ipc::kPipeClientFlags, nullptr);
-    require(pipe != INVALID_HANDLE_VALUE,
+    struct PipeCloser {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        ~PipeCloser() {
+            if (handle != INVALID_HANDLE_VALUE) {
+                CloseHandle(handle);
+            }
+        }
+    };
+    PipeCloser pipe{CreateFileW(ipc::pipeName().c_str(),
+                                GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                OPEN_EXISTING, ipc::kPipeClientFlags, nullptr)};
+    require(pipe.handle != INVALID_HANDLE_VALUE,
             "raw error-contract pipe connection failed");
-    auto exchange = [pipe](ipc::Frame &frame) {
-        require(ipc::writeFrame(pipe, frame, 1000) &&
-                    ipc::readFrame(pipe, frame, 2000),
+    DWORD mode = PIPE_READMODE_MESSAGE;
+    require(SetNamedPipeHandleState(pipe.handle, &mode, nullptr, nullptr) !=
+                FALSE,
+            "raw error-contract SetNamedPipeHandleState failed");
+    auto exchange = [handle = pipe.handle](ipc::Frame &frame) {
+        require(ipc::writeFrame(handle, frame, 1000) &&
+                    ipc::readFrame(handle, frame, 2000),
                 "raw error-contract frame exchange failed");
     };
     ipc::Frame frame;
@@ -136,7 +148,6 @@ void checkRawErrorContract() {
                 ipc::decodeErrorReply(frame.payload, error) &&
                 error.code == ipc::IpcErrorCode::AccessDenied,
             "unknown context did not return generic AccessDenied");
-    CloseHandle(pipe);
 }
 
 } // namespace
