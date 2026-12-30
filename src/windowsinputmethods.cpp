@@ -508,6 +508,120 @@ WindowsSettings::applyMethodConfig(const ipc::MethodConfigRequest &request) {
     return ipc::SettingsError::None;
 }
 
+ipc::MethodConfigReply
+WindowsSettings::addonConfig(const std::string &id,
+                             ipc::SettingsError error) const {
+    ipc::MethodConfigReply reply;
+    reply.id = id;
+    reply.panel = id;
+    reply.revision = addonRevision_;
+    reply.error = error;
+    if (id != "chttrans") {
+        reply.error = ipc::SettingsError::Unavailable;
+        return reply;
+    }
+    try {
+        auto *addon = instance_.addonManager().addon(id, true);
+        const auto *config = addon ? addon->getConfig() : nullptr;
+        if (!config) {
+            reply.error = ipc::SettingsError::Unavailable;
+            return reply;
+        }
+        RawConfig description, values;
+        config->dumpDescription(description);
+        config->save(values);
+        describe(description, config->typeName(), values, "", reply.options);
+        std::erase_if(reply.options, [](const ipc::ConfigOption &option) {
+            return option.path == "Hotkey" || option.path == "EnabledIM";
+        });
+    } catch (const std::exception &) {
+        reply.error = ipc::SettingsError::Unavailable;
+    }
+    return reply;
+}
+
+ipc::SettingsError
+WindowsSettings::applyAddonConfig(const ipc::MethodConfigRequest &request) {
+    if (request.id != "chttrans") {
+        return ipc::SettingsError::Unavailable;
+    }
+    if (request.revision != addonRevision_ || addonRevision_ == UINT64_MAX) {
+        return ipc::SettingsError::Conflict;
+    }
+    const auto schema = addonConfig(request.id);
+    if (schema.error != ipc::SettingsError::None) {
+        return schema.error;
+    }
+    auto *addon = instance_.addonManager().addon(request.id, true);
+    const auto *config = addon ? addon->getConfig() : nullptr;
+    if (!config) {
+        return ipc::SettingsError::Unavailable;
+    }
+    RawConfig previous, next;
+    config->save(previous);
+    next = previous;
+    for (const auto &value : request.values) {
+        const auto option = std::find_if(
+            schema.options.begin(), schema.options.end(),
+            [&](const auto &item) { return item.path == value.path; });
+        if (option == schema.options.end() ||
+            !ipc::validConfigValue(*option, value.value)) {
+            return ipc::SettingsError::Invalid;
+        }
+        writeValue(next, *option, value.value);
+    }
+    if (previous == next) {
+        return ipc::SettingsError::None;
+    }
+    try {
+        addon->setConfig(next);
+        const auto applied = addonConfig(request.id);
+        if (applied.error != ipc::SettingsError::None) {
+            throw std::runtime_error("Addon config unavailable after applying");
+        }
+        for (const auto &value : request.values) {
+            const auto option = std::find_if(
+                applied.options.begin(), applied.options.end(),
+                [&](const auto &item) { return item.path == value.path; });
+            if (option == applied.options.end() ||
+                option->value != value.value) {
+                throw std::runtime_error("Addon rejected configuration");
+            }
+        }
+    } catch (const std::exception &error) {
+        FCITX_ERROR() << "Addon configuration rejected: " << error.what();
+        try {
+            addon->setConfig(previous);
+        } catch (...) {
+        }
+        return ipc::SettingsError::ApplyFailed;
+    }
+    ++addonRevision_;
+    return ipc::SettingsError::None;
+}
+
+void WindowsSettings::syncChttransHotkey(const std::string &hotkey) {
+    try {
+        auto *addon = instance_.addonManager().addon("chttrans", true);
+        const auto *config = addon ? addon->getConfig() : nullptr;
+        if (!config) {
+            return;
+        }
+        RawConfig current;
+        config->save(current);
+        RawConfig next = current;
+        ipc::ConfigOption option;
+        option.path = "Hotkey";
+        option.kind = ipc::ConfigKind::KeyList;
+        writeValue(next, option, hotkey);
+        if (next != current) {
+            addon->setConfig(next);
+        }
+    } catch (const std::exception &error) {
+        FCITX_WARN() << "Cannot synchronize chttrans hotkey: " << error.what();
+    }
+}
+
 bool WindowsSettings::select(InputContext *context, const std::string &id) {
     const auto *info = method(id);
     if (!info || !info->available || !selected(id)) {

@@ -94,8 +94,8 @@ try {
     (Find-Id 'GlobalSettings').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-For { (Find-Id 'ShortcutOptionsTab').Current.IsEnabled } 'Re-entering GlobalSettings failed.'
     Select-GlobalTab 'ShortcutOptionsTab'
-    foreach ($i in 0..5) {
-        $expected = if ($i -eq 0) { 'Control+space' } else { "Control+Alt+$i" }
+    foreach ($i in 0..6) {
+        $expected = if ($i -eq 0) { 'Control+space' } elseif ($i -eq 6) { 'Control+Shift+F' } else { "Control+Alt+$i" }
         if ((Value $i) -cne $expected) { throw "Wrong shortcut default: $i" }
         Invoke-Control (Find-Id "GlobalShortcut/$i/record")
         if (!(Find-Id 'ShortcutPreview') -or (Find-Name 'Use shortcut').Current.IsEnabled) { throw 'Empty recorder state is invalid.' }
@@ -120,14 +120,14 @@ try {
     Invoke-Control (Find-Name 'Apply')
     if (!(Find-Name 'Invalid or duplicate shortcuts. Use the recorder to choose a different shortcut.')) { throw 'Invalid shortcut was accepted.' }
     Invoke-Control (Find-Name 'Reset to Defaults')
-    foreach ($i in 0..5) {
-        $expected = if ($i -eq 0) { 'Control+space' } else { "Control+Alt+$i" }
+    foreach ($i in 0..6) {
+        $expected = if ($i -eq 0) { 'Control+space' } elseif ($i -eq 6) { 'Control+Shift+F' } else { "Control+Alt+$i" }
         if ((Value $i) -cne $expected) { throw 'Shortcut reset failed.' }
     }
     Invoke-Control (Find-Name 'Apply')
     Capture 'global-shortcuts'
     $saved = Get-Content -Raw $file
-    if ($saved -notmatch 'Version=4') { throw 'Global configuration did not migrate to v4.' }
+    if ($saved -notmatch 'Version=6') { throw 'Global configuration did not migrate to v6.' }
     if ($saved -notmatch 'CandidateLayout=vertical') { throw 'Candidate layout reset failed.' }
     Invoke-Control (Find-Name 'Close')
     if (!$settings.WaitForExit(5000)) { throw 'Settings did not close.' }

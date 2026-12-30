@@ -28,8 +28,7 @@ namespace fcitx::win32 {
 
 class WindowsInputContext final : public InputContext {
   public:
-    WindowsInputContext(InputContextManager &manager, uint64_t id,
-                        std::string program);
+    WindowsInputContext(Instance &instance, uint64_t id, std::string program);
     ~WindowsInputContext() override;
 
     const char *frontend() const override { return "win32"; }
@@ -37,6 +36,7 @@ class WindowsInputContext final : public InputContext {
     uint64_t id() const { return id_; }
     void setCapabilities(uint64_t value);
     std::string takeCommit();
+    Text filteredPreedit() const;
     std::string preedit() const;
     uint32_t preeditCursor() const;
     ipc::KeyReply snapshot(bool consumed, bool enabled);
@@ -59,6 +59,7 @@ class WindowsInputContext final : public InputContext {
     void updatePreeditImpl() override;
 
   private:
+    Instance &instance_;
     uint64_t id_;
     std::string pendingCommit_;
     uint64_t revision_ = 0;

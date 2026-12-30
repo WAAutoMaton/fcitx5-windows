@@ -26,6 +26,14 @@ int main() {
            0);
     for (unsigned i = 1; i <= 5; ++i)
         assert(ipc::shortcutAction(shortcuts, '0' + i, 0, 6) == i);
+    assert(ipc::shortcutAction(shortcuts, 'F', 0,
+                               kModifierControl | kModifierShift) ==
+           static_cast<int>(ipc::kShortcutToggleChttrans));
+    shortcuts[ipc::kShortcutToggleChttrans].clear();
+    assert(ipc::validShortcuts(shortcuts));
+    assert(ipc::shortcutAction(shortcuts, 'F', 0,
+                               kModifierControl | kModifierShift) == -1);
+    shortcuts[ipc::kShortcutToggleChttrans] = "Control+Shift+F";
     shortcuts[0] = "Control+Shift+J\nAlt+<59>";
     assert(ipc::shortcutAction(shortcuts, VK_SPACE, 0, 2) == -1);
     assert(ipc::shortcutAction(shortcuts, 'J', 0x24, 3) == 0);

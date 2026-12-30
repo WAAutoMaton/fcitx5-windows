@@ -1,6 +1,6 @@
 # Windows 输入法设置设计与实现
 
-当前协议为 **v19**。设置程序为独立的 WinUI 3 应用（`Fcitx5Settings.exe`，C++/WinRT + XAML），最低支持 Windows 10 1809 x64（build 17763），通过用户/session 级 Named Pipe 与 Core 通信。Core 是所有配置的唯一写入者和运行时状态管理者。
+当前协议为 **v21**。设置程序为独立的 WinUI 3 应用（`Fcitx5Settings.exe`，C++/WinRT + XAML），最低支持 Windows 10 1809 x64（build 17763），通过用户/session 级 Named Pipe 与 Core 通信。Core 是所有配置的唯一写入者和运行时状态管理者。
 
 ## 当前方案
 
@@ -71,10 +71,10 @@ flowchart LR
 | 标题 | “输入法设置”，使用系统标题栏 |
 | 输入法列表 | `ListView`：按用户顺序展示图标与名称，提供添加、删除、上移、下移 |
 | 添加窗口 | 独立窗口，左侧按本地化 `language` 分组（有非键盘输入法优先），右侧显示该语言全部可用条目，已添加条目灰显且不可选中 |
-| 全局设置 → 常规 | UI 语言下拉框（跟随系统、简体中文、繁體中文、English、日本語、한국어）与候选框布局下拉框（竖排、横排） |
+| 全局设置 → 常规 | UI 语言下拉框（跟随系统、简体中文、繁體中文、English、日本語、한국어）、候选框布局下拉框（竖排、横排）及简繁转换（转换引擎 OpenCC / 内置词表、简体转繁体方案、繁体转简体方案） |
 | 全局设置 → 插件 | 只读 addon 名称、标识、版本、库、说明与状态，及个人插件目录按钮 |
 | 全局设置 → 皮肤 | DirectWrite / WebView 候选窗渲染模式切换、皮肤列表与皮肤目录操作 |
-| 全局设置 → 快捷键 | 轮换与直切第 1～5 项组合，支持多行编辑、录制与清空禁用 |
+| 全局设置 → 快捷键 | 轮换、直切第 1～5 项与切换简繁体（默认 `Control+Shift+F`）组合，支持多行编辑、录制与清空禁用 |
 | 全局设置 → 开发者选项 | 详细日志开关、当前状态、日志目录/文件数/总大小及打开目录按钮 |
 | 引擎设置页 | 按 `panel` 显示拼音/码表/键盘或通用页；拼音与双拼共用拼音页（全拼隐藏双拼专用项），码表按 entry 分别保存；通过 `Configuration::dumpDescription()` 递归生成开关、数值、枚举、文本/按键列表与模糊拼音子配置 |
 | 双拼键位 | `ComboBox`：小鹤、自然码、微软、紫光、智能 ABC、中文之星、拼音加加、国标；保留已有 Custom 方案而不静默覆盖 |
@@ -90,7 +90,8 @@ v19 协议中以下全局消息强制 `contextId = 0`；`CycleInputMethod`、`Se
 | 请求 | 内容与回复 |
 | --- | --- |
 | `OpenSettings` | 无路径参数；返回启动/激活结果 |
-| `GetGlobalSettings` / `SetGlobalSettings` | 查询/保存 UI 语言、`detailedLogging`、六项快捷键、`candidateLayout`、`candidateRenderMode` 与 `activeSkin`（共享独立 revision）；返回解析语言与 Core 当前语言 |
+| `GetGlobalSettings` / `SetGlobalSettings` | 查询/保存 UI 语言、`detailedLogging`、七项快捷键（含简繁切换）、`candidateLayout`、`candidateRenderMode` 与 `activeSkin`（共享独立 revision）；返回解析语言与 Core 当前语言 |
+| `GetAddonConfig` / `SetAddonConfig` | 读写共享模块配置（当前白名单开放 `chttrans` 的转换引擎与 OpenCC 简繁方案，持久化到 `conf/chttrans.conf`） |
 | `GetInputMethods` / `SetInputMethods` | 目录（含 `id`、`name`、`icon`、`iconLabel`、`panel`、`language`、`available`、`keyboard`）与有序列表；共享 revision，拒绝空列表与重复 ID |
 | `GetMethodConfig` / `SetMethodConfig` | 读取引擎公开选项描述或提交 `path`/`value`，校验类型、范围、枚举、按键语法与 revision |
 | `GetSettings` / `SetSettings` | 兼容旧拼音设置（`scheme`、`profile`、`revision`），`GB` 映射到上游 `GB Standard` 并回读验证 |

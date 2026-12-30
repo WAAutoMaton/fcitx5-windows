@@ -302,6 +302,19 @@ void SettingsWindow::translateStatic() {
     globalSettingsText_.Text(tr("settings", "Global Settings"));
     languageLabel_.Text(tr("settings", "Language"));
     candidateLayoutLabel_.Text(tr("settings", "Candidate layout"));
+    chttransHeading_.Text(
+        tr("settings", "Simplified and Traditional Chinese"));
+    chttransEngineLabel_.Text(tr("settings", "Conversion engine"));
+    chttransS2TLabel_.Text(
+        tr("settings", "Simplified to Traditional profile"));
+    chttransT2SLabel_.Text(
+        tr("settings", "Traditional to Simplified profile"));
+    Automation::AutomationProperties::SetName(
+        chttransEngine_, tr("settings", "Conversion engine"));
+    Automation::AutomationProperties::SetName(
+        chttransS2T_, tr("settings", "Simplified to Traditional profile"));
+    Automation::AutomationProperties::SetName(
+        chttransT2S_, tr("settings", "Traditional to Simplified profile"));
     shortcutsTab_.Header(box_value(tr("settings", "Shortcuts")));
     generalTab_.Header(box_value(tr("settings", "General")));
     pluginTab_.Header(box_value(tr("settings", "Plugins")));
@@ -407,6 +420,7 @@ void SettingsWindow::renderGlobal() {
     selectedSkinDraft_ = global_.settings.activeSkin;
     rendering_ = false;
     updateSkinModeVisibility();
+    renderChttrans();
     renderShortcuts();
     win32::diagnostic::settingsLogger().setEnabled(
         global_.settings.detailedLogging);
@@ -451,6 +465,118 @@ ipc::GlobalSettings SettingsWindow::globalDraft() const {
     return draft;
 }
 
+void SettingsWindow::updateChttransEngineState() {
+    if (closed_ || !chttransEngine_ || !chttransS2T_ || !chttransT2S_) {
+        return;
+    }
+    const int index = chttransEngine_.SelectedIndex();
+    const bool opencc =
+        index >= 0 && index < static_cast<int>(chttransEngineValues_.size()) &&
+        chttransEngineValues_[static_cast<size_t>(index)] == "OpenCC";
+    chttransS2T_.IsEnabled(opencc && !chttransS2TValues_.empty());
+    chttransT2S_.IsEnabled(opencc && !chttransT2SValues_.empty());
+}
+
+void SettingsWindow::renderChttrans() {
+    if (closed_ || !chttransSection_) {
+        return;
+    }
+    chttransEngineValues_.clear();
+    chttransS2TValues_.clear();
+    chttransT2SValues_.clear();
+    const auto findOption =
+        [&](const char *path) -> const ipc::ConfigOption * {
+        for (const auto &option : chttransConfig_.options) {
+            if (option.path == path) {
+                return &option;
+            }
+        }
+        return nullptr;
+    };
+    const auto *engineOption = findOption("Engine");
+    const auto *s2tOption = findOption("OpenCCS2TProfile");
+    const auto *t2sOption = findOption("OpenCCT2SProfile");
+    if (!chttransAvailable_ || !engineOption || engineOption->choices.empty()) {
+        chttransSection_.Visibility(Visibility::Collapsed);
+        return;
+    }
+    chttransSection_.Visibility(Visibility::Visible);
+    const auto populate = [&](ComboBox box, const ipc::ConfigOption *option,
+                              std::vector<std::string> &values,
+                              bool isEngine) {
+        box.Items().Clear();
+        values.clear();
+        if (!option) {
+            box.SelectedIndex(-1);
+            return;
+        }
+        int selected = -1;
+        for (size_t i = 0; i < option->choices.size(); ++i) {
+            const auto &choice = option->choices[i];
+            std::wstring label;
+            if (isEngine && choice.value == "Native") {
+                label = tr("settings", "Built-in table (Native)");
+            } else if (choice.value == "default" && choice.label.empty()) {
+                label = tr("settings", "Default");
+            } else {
+                label = to_hstring(choice.label.empty() ? choice.value
+                                                        : choice.label)
+                            .c_str();
+            }
+            box.Items().Append(box_value(label));
+            values.push_back(choice.value);
+            if (choice.value == option->value) {
+                selected = static_cast<int>(i);
+            }
+        }
+        if (selected < 0 && !values.empty()) {
+            selected = 0;
+        }
+        box.SelectedIndex(selected);
+    };
+    rendering_ = true;
+    populate(chttransEngine_, engineOption, chttransEngineValues_, true);
+    populate(chttransS2T_, s2tOption, chttransS2TValues_, false);
+    populate(chttransT2S_, t2sOption, chttransT2SValues_, false);
+    rendering_ = false;
+    updateChttransEngineState();
+}
+
+std::vector<ipc::ConfigValue> SettingsWindow::chttransDraft() const {
+    std::vector<ipc::ConfigValue> values;
+    if (!chttransAvailable_) {
+        return values;
+    }
+    const auto collect = [&](const char *path, const ComboBox &box,
+                             const std::vector<std::string> &choices) {
+        if (!box || choices.empty()) {
+            return;
+        }
+        const int idx = box.SelectedIndex();
+        if (idx >= 0 && idx < static_cast<int>(choices.size())) {
+            values.push_back({path, choices[static_cast<size_t>(idx)]});
+        }
+    };
+    collect("Engine", chttransEngine_, chttransEngineValues_);
+    collect("OpenCCS2TProfile", chttransS2T_, chttransS2TValues_);
+    collect("OpenCCT2SProfile", chttransT2S_, chttransT2SValues_);
+    return values;
+}
+
+bool SettingsWindow::chttransDirty() const {
+    if (!chttransAvailable_) {
+        return false;
+    }
+    for (const auto &draft : chttransDraft()) {
+        for (const auto &option : chttransConfig_.options) {
+            if (option.path == draft.path && option.value != draft.value) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void SettingsWindow::renderShortcuts() {
     if (closed_ || !shortcutOptions_) {
         return;
@@ -467,8 +593,10 @@ void SettingsWindow::renderShortcuts() {
     for (size_t i = 0; i < shortcutEditors_.size(); ++i) {
         const auto caption =
             i == 0 ? tr("settings", "Switch input method")
-                   : translator_.format("settings",
-                                        "Quick switch to input method {0}", i);
+            : i == ipc::kShortcutToggleChttrans
+                ? tr("settings", "Toggle Simplified/Traditional Chinese")
+                : translator_.format("settings",
+                                     "Quick switch to input method {0}", i);
         Grid row;
         row.ColumnSpacing(20);
         row.Padding({0, 6, 0, 6});
@@ -532,11 +660,18 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::loadGlobal() {
     const settings::diagnostic::Operation operation("load_global");
     const apartment_context ui;
     ipc::GlobalSettingsReply reply;
+    ipc::MethodConfigReply chttransReply;
+    bool chttransOk = false;
     bool connected = false;
     co_await resume_background();
     try {
         PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
         connected = client.connect() && client.getGlobalSettings(reply);
+        if (connected && reply.error == ipc::SettingsError::None) {
+            chttransOk = client.getAddonConfig("chttrans", chttransReply) &&
+                         chttransReply.error == ipc::SettingsError::None &&
+                         !chttransReply.options.empty();
+        }
     } catch (...) {
         settings::diagnostic::exception("load_global");
     }
@@ -561,6 +696,9 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::loadGlobal() {
         co_return false;
     }
     global_ = reply;
+    chttransAvailable_ = chttransOk;
+    chttransConfig_ = chttransOk ? std::move(chttransReply)
+                                 : ipc::MethodConfigReply{};
     renderGlobal();
     status_.Visibility(Visibility::Collapsed);
     co_return true;
@@ -574,6 +712,9 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
     if (index < 0 || !ipc::validLanguage(static_cast<ipc::UiLanguage>(index)))
         co_return false;
     const auto request = globalDraft();
+    const bool saveChttrans = chttransDirty();
+    const ipc::MethodConfigRequest chttransRequest{
+        "chttrans", chttransConfig_.revision, chttransDraft()};
     if (!ipc::validShortcuts(request.shortcuts)) {
         status_.Text(tr("settings",
                         "Invalid or duplicate shortcuts. Use the recorder "
@@ -583,6 +724,8 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
     }
     const apartment_context ui;
     ipc::GlobalSettingsReply reply;
+    ipc::MethodConfigReply chttransReply;
+    bool chttransUpdated = false;
     bool connected = false;
     co_await resume_background();
     try {
@@ -602,6 +745,14 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
                  reply.settings.shortcuts != request.shortcuts))
                 reply.error = ipc::SettingsError::Conflict;
         }
+        if (connected && reply.error == ipc::SettingsError::None &&
+            saveChttrans) {
+            connected =
+                client.setAddonConfig(chttransRequest, chttransReply);
+            if (connected) {
+                chttransUpdated = true;
+            }
+        }
     } catch (...) {
         settings::diagnostic::exception("save_global");
     }
@@ -616,14 +767,22 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
     }
     if (closed_.load(std::memory_order_acquire))
         co_return false;
-    if (!connected || reply.error != ipc::SettingsError::None) {
-        status_.Text(connected ? errorText(reply.error)
+    if (!connected || reply.error != ipc::SettingsError::None ||
+        (chttransUpdated && chttransReply.error != ipc::SettingsError::None)) {
+        const auto err = reply.error != ipc::SettingsError::None
+                             ? reply.error
+                             : chttransReply.error;
+        status_.Text(connected ? errorText(err)
                                : tr("settings", "Cannot connect to Core."));
         status_.Visibility(Visibility::Visible);
         retry_.Visibility(Visibility::Visible);
         co_return false;
     }
     global_ = reply;
+    if (chttransUpdated) {
+        chttransConfig_ = std::move(chttransReply);
+        chttransAvailable_ = !chttransConfig_.options.empty();
+    }
     win32::diagnostic::settingsLogger().setEnabled(
         global_.settings.detailedLogging);
     win32::diagnostic::settingsLogger().event(
@@ -646,7 +805,7 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::resolveDraft() {
         co_return false;
     bool dirty = false;
     if (page_ == PageKind::Global) {
-        dirty = globalDraft() != global_.settings;
+        dirty = globalDraft() != global_.settings || chttransDirty();
     } else {
         const auto values = configValues();
         for (size_t i = 0; i < values.size(); ++i)
@@ -820,6 +979,14 @@ void SettingsWindow::prepareClose() {
     globalPanel_ = nullptr;
     language_ = nullptr;
     candidateLayout_ = nullptr;
+    chttransSection_ = nullptr;
+    chttransHeading_ = nullptr;
+    chttransEngineLabel_ = nullptr;
+    chttransS2TLabel_ = nullptr;
+    chttransT2SLabel_ = nullptr;
+    chttransEngine_ = nullptr;
+    chttransS2T_ = nullptr;
+    chttransT2S_ = nullptr;
     detailedLogging_ = nullptr;
     logStatus_ = nullptr;
     logDirectory_ = nullptr;
@@ -925,14 +1092,31 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
                                          LR"(
   <TabView x:Name="GlobalPanel" Grid.Row="1" Visibility="Collapsed" IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False">
     <TabViewItem x:Name="GeneralTab" Header="General" IsClosable="False" AutomationProperties.AutomationId="GeneralOptions">
-    <Grid ColumnSpacing="20" RowSpacing="12" VerticalAlignment="Top">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <TextBlock x:Name="LanguageLabel" Text="Language" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      <ComboBox x:Name="UiLanguage" Grid.Column="1" Width="230" AutomationProperties.AutomationId="UiLanguage"/>
-      <TextBlock x:Name="CandidateLayoutLabel" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      <ComboBox x:Name="CandidateLayout" Grid.Row="1" Grid.Column="1" Width="230" AutomationProperties.AutomationId="CandidateLayout"/>
-    </Grid>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" Margin="0,16,12,0">
+          <Grid ColumnSpacing="20" RowSpacing="12" VerticalAlignment="Top">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock x:Name="LanguageLabel" Text="Language" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <ComboBox x:Name="UiLanguage" Grid.Column="1" Width="230" AutomationProperties.AutomationId="UiLanguage"/>
+            <TextBlock x:Name="CandidateLayoutLabel" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <ComboBox x:Name="CandidateLayout" Grid.Row="1" Grid.Column="1" Width="230" AutomationProperties.AutomationId="CandidateLayout"/>
+          </Grid>
+          <StackPanel x:Name="ChttransSection" Spacing="12" Visibility="Collapsed">
+            <TextBlock x:Name="ChttransHeading" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <Grid ColumnSpacing="20" RowSpacing="12" VerticalAlignment="Top">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <TextBlock x:Name="ChttransEngineLabel" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <ComboBox x:Name="ChttransEngine" Grid.Column="1" Width="280" AutomationProperties.AutomationId="ChttransEngine"/>
+              <TextBlock x:Name="ChttransS2TLabel" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <ComboBox x:Name="ChttransS2T" Grid.Row="1" Grid.Column="1" Width="280" AutomationProperties.AutomationId="ChttransS2TProfile"/>
+              <TextBlock x:Name="ChttransT2SLabel" Grid.Row="2" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <ComboBox x:Name="ChttransT2S" Grid.Row="2" Grid.Column="1" Width="280" AutomationProperties.AutomationId="ChttransT2SProfile"/>
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
     </TabViewItem>
     <TabViewItem x:Name="PluginTab" Header="Plugins" IsClosable="False" AutomationProperties.AutomationId="PluginOptions">
       <Grid Margin="0,16,0,0" RowSpacing="12">
@@ -1068,6 +1252,15 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
     globalPanel_ = root.FindName(L"GlobalPanel").as<TabView>();
     language_ = root.FindName(L"UiLanguage").as<ComboBox>();
     candidateLayout_ = root.FindName(L"CandidateLayout").as<ComboBox>();
+    chttransSection_ = root.FindName(L"ChttransSection").as<StackPanel>();
+    chttransHeading_ = root.FindName(L"ChttransHeading").as<TextBlock>();
+    chttransEngineLabel_ =
+        root.FindName(L"ChttransEngineLabel").as<TextBlock>();
+    chttransS2TLabel_ = root.FindName(L"ChttransS2TLabel").as<TextBlock>();
+    chttransT2SLabel_ = root.FindName(L"ChttransT2SLabel").as<TextBlock>();
+    chttransEngine_ = root.FindName(L"ChttransEngine").as<ComboBox>();
+    chttransS2T_ = root.FindName(L"ChttransS2T").as<ComboBox>();
+    chttransT2S_ = root.FindName(L"ChttransT2S").as<ComboBox>();
     detailedLogging_ = root.FindName(L"DetailedLogging").as<ToggleSwitch>();
     logDirectory_ = root.FindName(L"LogDirectory").as<TextBlock>();
     logStatus_ = root.FindName(L"LogStatus").as<TextBlock>();
@@ -1094,6 +1287,13 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
     refreshSkins_ = root.FindName(L"RefreshSkins").as<Button>();
     skins_ = root.FindName(L"Skins").as<ListView>();
     const auto weak = weak_from_this();
+    chttransEngine_.SelectionChanged([weak](auto &&, auto &&) {
+        auto self = weak.lock();
+        if (!self || self->closed_.load(std::memory_order_acquire) ||
+            self->rendering_)
+            return;
+        self->updateChttransEngineState();
+    });
     webViewRenderMode_.Toggled([weak](auto &&, auto &&) {
         auto self = weak.lock();
         if (!self || self->closed_.load(std::memory_order_acquire) ||
@@ -1199,6 +1399,34 @@ bool SettingsWindow::open(std::function<void()> onClosed) {
             for (size_t i = 0; i < self->shortcutEditors_.size(); ++i)
                 if (self->shortcutEditors_[i])
                     self->shortcutEditors_[i].Text(to_hstring(defaults[i]));
+            if (self->chttransAvailable_) {
+                const auto selectDefault =
+                    [&](ComboBox box, const char *path,
+                        const std::vector<std::string> &values) {
+                        if (!box || values.empty())
+                            return;
+                        for (const auto &option :
+                             self->chttransConfig_.options) {
+                            if (option.path != path)
+                                continue;
+                            for (size_t i = 0; i < values.size(); ++i) {
+                                if (values[i] == option.defaultValue) {
+                                    box.SelectedIndex(static_cast<int>(i));
+                                    return;
+                                }
+                            }
+                        }
+                    };
+                self->rendering_ = true;
+                selectDefault(self->chttransEngine_, "Engine",
+                              self->chttransEngineValues_);
+                selectDefault(self->chttransS2T_, "OpenCCS2TProfile",
+                              self->chttransS2TValues_);
+                selectDefault(self->chttransT2S_, "OpenCCT2SProfile",
+                              self->chttransT2SValues_);
+                self->rendering_ = false;
+                self->updateChttransEngineState();
+            }
             return;
         }
         const auto previous = self->config_.options;
@@ -1411,6 +1639,8 @@ fire_and_forget SettingsWindow::transfer(bool save) try {
     status_.Text(tr("settings", "Loading..."));
     ipc::InputMethodsReply reply;
     ipc::GlobalSettingsReply globalReply;
+    ipc::MethodConfigReply chttransReply;
+    bool chttransOk = false;
     std::unique_ptr<win32::i18n::Translator> translation;
     bool connected = false;
     co_await resume_background();
@@ -1418,6 +1648,11 @@ fire_and_forget SettingsWindow::transfer(bool save) try {
         PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
         connected = client.connect() && client.getGlobalSettings(globalReply) &&
                     client.getInputMethods(reply);
+        if (connected && globalReply.error == ipc::SettingsError::None) {
+            chttransOk = client.getAddonConfig("chttrans", chttransReply) &&
+                         chttransReply.error == ipc::SettingsError::None &&
+                         !chttransReply.options.empty();
+        }
         if (connected && !languageInitialized_) {
             translation = std::make_unique<win32::i18n::Translator>(
                 globalReply.coreActiveLanguage);
@@ -1461,6 +1696,9 @@ fire_and_forget SettingsWindow::transfer(bool save) try {
             translateStatic();
         }
         global_ = globalReply;
+        chttransAvailable_ = chttransOk;
+        chttransConfig_ = chttransOk ? std::move(chttransReply)
+                                     : ipc::MethodConfigReply{};
         catalog_ = std::move(reply);
         loaded_ = true;
         renderMethods(config_.id);

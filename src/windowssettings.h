@@ -28,6 +28,12 @@ class WindowsSettings {
                  ipc::SettingsError error = ipc::SettingsError::None) const;
     ipc::SettingsError
     applyMethodConfig(const ipc::MethodConfigRequest &request);
+    ipc::MethodConfigReply
+    addonConfig(const std::string &id,
+                ipc::SettingsError error = ipc::SettingsError::None) const;
+    ipc::SettingsError
+    applyAddonConfig(const ipc::MethodConfigRequest &request);
+    void syncChttransHotkey(const std::string &hotkey);
     bool select(InputContext *context, const std::string &id);
     bool cycle(InputContext *context);
     bool selectIndex(InputContext *context, size_t index);
@@ -39,6 +45,7 @@ class WindowsSettings {
     Instance &instance_;
     std::filesystem::path file_;
     ipc::PinyinSettings settings_;
+    uint64_t addonRevision_ = 1;
     bool resetRequired_ = false;
     std::vector<ipc::InputMethodInfo> methods_;
     std::vector<std::string> enabled_;

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: fcitx5-windows\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-28 11:47+0800\n"
+"POT-Creation-Date: 2026-12-29 22:52+0800\n"
 "PO-Revision-Date: 2026-11-28 11:32+0800\n"
 "Last-Translator: Fcitx5 Windows contributors\n"
 "Language-Team: ko\n"
@@ -12,883 +12,1012 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: win32/settings/SettingsWindow.cpp:84 win32/settings/SettingsWindow.cpp:97
+#: win32/settings/SettingsWindow.cpp:104 win32/settings/SettingsWindow.cpp:117
 msgctxt "settings"
 msgid "Loaded"
 msgstr "로드됨"
 
-#: win32/settings/SettingsWindow.cpp:86
+#: win32/settings/SettingsWindow.cpp:106
 msgctxt "settings"
 msgid "Failed to load"
 msgstr "로드 실패"
 
-#: win32/settings/SettingsWindow.cpp:88 win32/settings/SettingsWindow.cpp:99
+#: win32/settings/SettingsWindow.cpp:108 win32/settings/SettingsWindow.cpp:119
 msgctxt "settings"
 msgid "Disabled"
 msgstr "비활성화됨"
 
-#: win32/settings/SettingsWindow.cpp:90
+#: win32/settings/SettingsWindow.cpp:110
 msgctxt "settings"
 msgid "Loading"
 msgstr "로드 중"
 
-#: win32/settings/SettingsWindow.cpp:101
+#: win32/settings/SettingsWindow.cpp:121
 msgctxt "settings"
 msgid "Not loaded"
 msgstr "로드되지 않음"
 
-#: win32/settings/SettingsWindow.cpp:106
+#: win32/settings/SettingsWindow.cpp:128
+msgctxt "settings"
+msgid "Active"
+msgstr "사용 중"
+
+#: win32/settings/SettingsWindow.cpp:130
+msgctxt "settings"
+msgid "Invalid"
+msgstr "잘못됨"
+
+#: win32/settings/SettingsWindow.cpp:132
+msgctxt "settings"
+msgid "Available"
+msgstr "사용 가능"
+
+#: win32/settings/SettingsWindow.cpp:137
 msgctxt "settings"
 msgid "Ziranma"
 msgstr "자연마"
 
-#: win32/settings/SettingsWindow.cpp:107
+#: win32/settings/SettingsWindow.cpp:138
 msgctxt "settings"
 msgid "Microsoft"
 msgstr "Microsoft"
 
-#: win32/settings/SettingsWindow.cpp:108
+#: win32/settings/SettingsWindow.cpp:139
 msgctxt "settings"
 msgid "Ziguang"
 msgstr "자광"
 
-#: win32/settings/SettingsWindow.cpp:109
+#: win32/settings/SettingsWindow.cpp:140
 msgctxt "settings"
 msgid "Smart ABC"
 msgstr "스마트 ABC"
 
-#: win32/settings/SettingsWindow.cpp:110
+#: win32/settings/SettingsWindow.cpp:141
 msgctxt "settings"
 msgid "Chinese Star"
 msgstr "중문지성"
 
-#: win32/settings/SettingsWindow.cpp:111
+#: win32/settings/SettingsWindow.cpp:142
 msgctxt "settings"
 msgid "Pinyin Jiajia"
 msgstr "병음가가"
 
-#: win32/settings/SettingsWindow.cpp:112
+#: win32/settings/SettingsWindow.cpp:143
 msgctxt "settings"
 msgid "Xiaohe"
 msgstr "샤오허"
 
-#: win32/settings/SettingsWindow.cpp:113
+#: win32/settings/SettingsWindow.cpp:144
 msgctxt "settings"
 msgid "GB Standard"
 msgstr "국가표준"
 
-#: win32/settings/SettingsWindow.cpp:114
+#: win32/settings/SettingsWindow.cpp:145
 msgctxt "settings"
 msgid "Existing custom profile"
 msgstr "기존 사용자 지정 프로필"
 
-#: win32/settings/SettingsWindow.cpp:120
+#: win32/settings/SettingsWindow.cpp:151
 msgctxt "settings"
 msgid "Settings have changed. Reload before editing."
 msgstr "설정이 변경되었습니다. 편집하기 전에 다시 불러오세요."
 
-#: win32/settings/SettingsWindow.cpp:123
+#: win32/settings/SettingsWindow.cpp:154
 msgctxt "settings"
 msgid "Keep at least one available input method. Add another before removing this one."
 msgstr "사용 가능한 입력기를 하나 이상 유지해야 합니다. 이 항목을 제거하기 전에 다른 입력기를 추가하세요."
 
-#: win32/settings/SettingsWindow.cpp:127
+#: win32/settings/SettingsWindow.cpp:158
 msgctxt "settings"
 msgid "Cannot save settings. Check write permissions for the user configuration directory."
 msgstr "설정을 저장할 수 없습니다. 사용자 설정 디렉터리의 쓰기 권한을 확인하세요."
 
-#: win32/settings/SettingsWindow.cpp:131
+#: win32/settings/SettingsWindow.cpp:162
 msgctxt "settings"
 msgid "The input engine or input method is unavailable."
 msgstr "입력 엔진 또는 입력기를 사용할 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:134
+#: win32/settings/SettingsWindow.cpp:165
 msgctxt "settings"
 msgid "Cannot apply settings. Please retry."
 msgstr "설정을 적용할 수 없습니다. 다시 시도해 주세요."
 
-#: win32/settings/SettingsWindow.cpp:261
+#: win32/settings/SettingsWindow.cpp:292
 msgctxt "settings"
 msgid "Settings are being updated by another session. Please retry."
 msgstr "다른 세션에서 설정을 업데이트하고 있습니다. 다시 시도해 주세요."
 
-#: win32/settings/SettingsWindow.cpp:269 win32/settings/SettingsWindow.cpp:794
-#: win32/settings/main.cpp:129 win32/settings/main.cpp:150
-#: win32/settings/main.cpp:217
+#: win32/settings/SettingsWindow.cpp:300 win32/settings/SettingsWindow.cpp:1045
+#: win32/settings/main.cpp:134 win32/settings/main.cpp:155
+#: win32/settings/main.cpp:222
 msgctxt "settings"
 msgid "Input Method Settings"
 msgstr "입력기 설정"
 
-#: win32/settings/SettingsWindow.cpp:270
+#: win32/settings/SettingsWindow.cpp:301
 msgctxt "settings"
 msgid "Input Methods"
 msgstr "입력기"
 
-#: win32/settings/SettingsWindow.cpp:271 win32/settings/SettingsWindow.cpp:299
-#: win32/settings/SettingsWindow.cpp:347
+#: win32/settings/SettingsWindow.cpp:302 win32/settings/SettingsWindow.cpp:360
+#: win32/settings/SettingsWindow.cpp:408
 msgctxt "settings"
 msgid "Global Settings"
 msgstr "전역 설정"
 
-#: win32/settings/SettingsWindow.cpp:272 win32/settings/SettingsWindow.cpp:295
+#: win32/settings/SettingsWindow.cpp:303 win32/settings/SettingsWindow.cpp:356
 msgctxt "settings"
 msgid "Language"
 msgstr "언어"
 
-#: win32/settings/SettingsWindow.cpp:273 win32/settings/SettingsWindow.cpp:297
+#: win32/settings/SettingsWindow.cpp:304 win32/settings/SettingsWindow.cpp:358
 msgctxt "settings"
 msgid "Candidate layout"
 msgstr "후보 레이아웃"
 
-#: win32/settings/SettingsWindow.cpp:274
+#: win32/settings/SettingsWindow.cpp:306
+msgctxt "settings"
+msgid "Simplified and Traditional Chinese"
+msgstr "간체/번체 변환"
+
+#: win32/settings/SettingsWindow.cpp:307 win32/settings/SettingsWindow.cpp:313
+msgctxt "settings"
+msgid "Conversion engine"
+msgstr "변환 엔진"
+
+#: win32/settings/SettingsWindow.cpp:309 win32/settings/SettingsWindow.cpp:315
+msgctxt "settings"
+msgid "Simplified to Traditional profile"
+msgstr "간체 → 번체 프로필"
+
+#: win32/settings/SettingsWindow.cpp:311 win32/settings/SettingsWindow.cpp:317
+msgctxt "settings"
+msgid "Traditional to Simplified profile"
+msgstr "번체 → 간체 프로필"
+
+#: win32/settings/SettingsWindow.cpp:318
 msgctxt "settings"
 msgid "Shortcuts"
 msgstr "단축키"
 
-#: win32/settings/SettingsWindow.cpp:275 win32/settings/SettingsWindow.cpp:1747
+#: win32/settings/SettingsWindow.cpp:319 win32/settings/SettingsWindow.cpp:2198
 msgctxt "settings"
 msgid "General"
 msgstr "일반"
 
-#: win32/settings/SettingsWindow.cpp:276
+#: win32/settings/SettingsWindow.cpp:320
 msgctxt "settings"
 msgid "Plugins"
 msgstr "플러그인"
 
-#: win32/settings/SettingsWindow.cpp:277 win32/settings/SettingsWindow.cpp:279
+#: win32/settings/SettingsWindow.cpp:321 win32/settings/SettingsWindow.cpp:323
 msgctxt "settings"
 msgid "Open Personal Plugin Folder"
 msgstr "개인 플러그인 폴더 열기"
 
-#: win32/settings/SettingsWindow.cpp:280
+#: win32/settings/SettingsWindow.cpp:324
 msgctxt "settings"
-msgid "Developer options"
-msgstr "개발자 옵션"
+msgid "Skins"
+msgstr "스킨"
 
-#: win32/settings/SettingsWindow.cpp:281 win32/settings/SettingsWindow.cpp:289
+#: win32/settings/SettingsWindow.cpp:325 win32/settings/SettingsWindow.cpp:333
 msgctxt "settings"
-msgid "Enable detailed logging"
-msgstr "상세 로그 사용"
+msgid "Use WebView skin rendering"
+msgstr "WebView 스킨 렌더링 사용"
 
-#: win32/settings/SettingsWindow.cpp:283
+#: win32/settings/SettingsWindow.cpp:328
 msgctxt "settings"
-msgid "Logs record connection, context, candidate counts and layout metadata, never input text. Files are kept here for up to 7 days, up to 512 MiB total."
-msgstr "로그에는 연결, 컨텍스트, 후보 수, 레이아웃 메타데이터만 기록되며 입력 텍스트는 절대 기록되지 않습니다. 파일은 최대 7일간, 총 512 MiB까지 보관됩니다."
+msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
+msgstr "WebView2와 사용자 지정 스킨으로 후보 창을 렌더링합니다(사용할 수 없는 경우 DirectWrite로 자동 전환)."
 
-#: win32/settings/SettingsWindow.cpp:286
+#: win32/settings/SettingsWindow.cpp:330 win32/settings/SettingsWindow.cpp:337
 msgctxt "settings"
-msgid "Log folder"
-msgstr "로그 폴더"
+msgid "Open Skin Folder"
+msgstr "스킨 폴더 열기"
 
-#: win32/settings/SettingsWindow.cpp:287 win32/settings/SettingsWindow.cpp:293
+#: win32/settings/SettingsWindow.cpp:331 win32/settings/SettingsWindow.cpp:339
 msgctxt "settings"
-msgid "Open log folder"
-msgstr "로그 폴더 열기"
+msgid "Refresh"
+msgstr "새로 고침"
 
-#: win32/settings/SettingsWindow.cpp:290
+#: win32/settings/SettingsWindow.cpp:334 win32/settings/SettingsWindow.cpp:351
 msgctxt "settings"
 msgid "On"
 msgstr "켬"
 
-#: win32/settings/SettingsWindow.cpp:291 win32/settings/SettingsWindow.cpp:362
-#: win32/settings/SettingsWindow.cpp:2594
+#: win32/settings/SettingsWindow.cpp:335 win32/settings/SettingsWindow.cpp:352
+#: win32/settings/SettingsWindow.cpp:430 win32/settings/SettingsWindow.cpp:3268
 msgctxt "settings"
 msgid "Off"
 msgstr "끔"
 
-#: win32/settings/SettingsWindow.cpp:301
+#: win32/settings/SettingsWindow.cpp:341
+msgctxt "settings"
+msgid "Developer options"
+msgstr "개발자 옵션"
+
+#: win32/settings/SettingsWindow.cpp:342 win32/settings/SettingsWindow.cpp:350
+msgctxt "settings"
+msgid "Enable detailed logging"
+msgstr "상세 로그 사용"
+
+#: win32/settings/SettingsWindow.cpp:344
+msgctxt "settings"
+msgid "Logs record connection, context, candidate counts and layout metadata, never input text. Files are kept here for up to 7 days, up to 512 MiB total."
+msgstr "로그에는 연결, 컨텍스트, 후보 수, 레이아웃 메타데이터만 기록되며 입력 텍스트는 절대 기록되지 않습니다. 파일은 최대 7일간, 총 512 MiB까지 보관됩니다."
+
+#: win32/settings/SettingsWindow.cpp:347
+msgctxt "settings"
+msgid "Log folder"
+msgstr "로그 폴더"
+
+#: win32/settings/SettingsWindow.cpp:348 win32/settings/SettingsWindow.cpp:354
+msgctxt "settings"
+msgid "Open log folder"
+msgstr "로그 폴더 열기"
+
+#: win32/settings/SettingsWindow.cpp:362
 msgctxt "settings"
 msgid "Reset to Defaults"
 msgstr "기본값으로 재설정"
 
-#: win32/settings/SettingsWindow.cpp:302
+#: win32/settings/SettingsWindow.cpp:363
 msgctxt "settings"
 msgid "Reload"
 msgstr "다시 불러오기"
 
-#: win32/settings/SettingsWindow.cpp:303
+#: win32/settings/SettingsWindow.cpp:364
 msgctxt "settings"
 msgid "Close"
 msgstr "닫기"
 
-#: win32/settings/SettingsWindow.cpp:304
+#: win32/settings/SettingsWindow.cpp:365
 msgctxt "settings"
 msgid "Apply"
 msgstr "적용"
 
-#: win32/settings/SettingsWindow.cpp:308 win32/settings/SettingsWindow.cpp:1429
-#: win32/settings/SettingsWindow.cpp:1458
+#: win32/settings/SettingsWindow.cpp:369 win32/settings/SettingsWindow.cpp:1880
+#: win32/settings/SettingsWindow.cpp:1909
 msgctxt "settings"
 msgid "Add Input Method"
 msgstr "입력기 추가"
 
-#: win32/settings/SettingsWindow.cpp:309
+#: win32/settings/SettingsWindow.cpp:370
 msgctxt "settings"
 msgid "Remove"
 msgstr "제거"
 
-#: win32/settings/SettingsWindow.cpp:310
+#: win32/settings/SettingsWindow.cpp:371
 msgctxt "settings"
 msgid "Move Up"
 msgstr "위로 이동"
 
-#: win32/settings/SettingsWindow.cpp:311
+#: win32/settings/SettingsWindow.cpp:372
 msgctxt "settings"
 msgid "Move Down"
 msgstr "아래로 이동"
 
-#: win32/settings/SettingsWindow.cpp:317
+#: win32/settings/SettingsWindow.cpp:378
 msgctxt "settings"
 msgid "Dictionaries"
 msgstr "사전"
 
-#: win32/settings/SettingsWindow.cpp:319
+#: win32/settings/SettingsWindow.cpp:380
 msgctxt "settings"
 msgid "Open Third-party Dictionary Folder"
 msgstr "타사 사전 폴더 열기"
 
-#: win32/settings/SettingsWindow.cpp:322
+#: win32/settings/SettingsWindow.cpp:383
 msgctxt "settings"
 msgid "Follow System Language"
 msgstr "시스템 언어 따르기"
 
-#: win32/settings/SettingsWindow.cpp:330
+#: win32/settings/SettingsWindow.cpp:391
 msgctxt "settings"
 msgid "Vertical"
 msgstr "세로"
 
-#: win32/settings/SettingsWindow.cpp:331
+#: win32/settings/SettingsWindow.cpp:392
 msgctxt "settings"
 msgid "Horizontal"
 msgstr "가로"
 
-#: win32/settings/SettingsWindow.cpp:361 win32/settings/SettingsWindow.cpp:2547
-#: win32/settings/SettingsWindow.cpp:2596
+#: win32/settings/SettingsWindow.cpp:429 win32/settings/SettingsWindow.cpp:3221
+#: win32/settings/SettingsWindow.cpp:3270
 msgctxt "settings"
 msgid "Starting"
 msgstr "시작 중"
 
-#: win32/settings/SettingsWindow.cpp:400
+#: win32/settings/SettingsWindow.cpp:518
+msgctxt "settings"
+msgid "Built-in table (Native)"
+msgstr "내장 테이블 (Native)"
+
+#: win32/settings/SettingsWindow.cpp:520
+msgctxt "settings"
+msgid "Default"
+msgstr "기본값"
+
+#: win32/settings/SettingsWindow.cpp:589
 msgctxt "settings"
 msgid "Quick switches follow the input method order. Missing or unavailable entries are ignored. Empty shortcuts disable the action."
 msgstr "빠른 전환은 입력기 목록의 순서를 따릅니다. 없거나 사용할 수 없는 항목은 무시됩니다. 단축키를 비워 두면 동작이 비활성화됩니다."
 
-#: win32/settings/SettingsWindow.cpp:406
+#: win32/settings/SettingsWindow.cpp:595
 msgctxt "settings"
 msgid "Switch input method"
 msgstr "입력기 전환"
 
-#: win32/settings/SettingsWindow.cpp:408
+#: win32/settings/SettingsWindow.cpp:597
+msgctxt "settings"
+msgid "Toggle Simplified/Traditional Chinese"
+msgstr "간체/번체 전환"
+
+#: win32/settings/SettingsWindow.cpp:599
 #, c++-format
 msgctxt "settings"
 msgid "Quick switch to input method {0}"
 msgstr "{0}번 입력기로 빠르게 전환"
 
-#: win32/settings/SettingsWindow.cpp:455 win32/settings/SettingsWindow.cpp:457
+#: win32/settings/SettingsWindow.cpp:646 win32/settings/SettingsWindow.cpp:648
 msgctxt "settings"
 msgid "Record shortcut"
 msgstr "단축키 기록"
 
-#: win32/settings/SettingsWindow.cpp:495 win32/settings/SettingsWindow.cpp:555
-#: win32/settings/SettingsWindow.cpp:2045
-#: win32/settings/SettingsWindow.cpp:2121
-#: win32/settings/SettingsWindow.cpp:2287
-#: win32/settings/SettingsWindow.cpp:2330
-#: win32/settings/SettingsWindow.cpp:2445
+#: win32/settings/SettingsWindow.cpp:693 win32/settings/SettingsWindow.cpp:776
+#: win32/settings/SettingsWindow.cpp:2496
+#: win32/settings/SettingsWindow.cpp:2572
+#: win32/settings/SettingsWindow.cpp:2738
+#: win32/settings/SettingsWindow.cpp:2781
+#: win32/settings/SettingsWindow.cpp:2896
+#: win32/settings/SettingsWindow.cpp:3120
 msgctxt "settings"
 msgid "Cannot connect to Core."
 msgstr "Core에 연결할 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:516
+#: win32/settings/SettingsWindow.cpp:720
 msgctxt "settings"
 msgid "Invalid or duplicate shortcuts. Use the recorder to choose a different shortcut."
 msgstr "단축키가 잘못되었거나 중복됩니다. 기록 기능을 사용하여 다른 단축키를 선택하세요."
 
-#: win32/settings/SettingsWindow.cpp:571
+#: win32/settings/SettingsWindow.cpp:796
 msgctxt "settings"
 msgid "Language saved. Restart services to apply it to Settings."
 msgstr "언어가 저장되었습니다. 설정에 적용하려면 서비스를 다시 시작하세요."
 
-#: win32/settings/SettingsWindow.cpp:605
+#: win32/settings/SettingsWindow.cpp:830
 msgctxt "settings"
 msgid "Save changes?"
 msgstr "변경 사항을 저장하시겠습니까?"
 
-#: win32/settings/SettingsWindow.cpp:606
+#: win32/settings/SettingsWindow.cpp:831
 msgctxt "settings"
 msgid "Save"
 msgstr "저장"
 
-#: win32/settings/SettingsWindow.cpp:607
+#: win32/settings/SettingsWindow.cpp:832
 msgctxt "settings"
 msgid "Discard"
 msgstr "버리기"
 
-#: win32/settings/SettingsWindow.cpp:608 win32/settings/SettingsWindow.cpp:1460
-#: win32/settings/SettingsWindow.cpp:1903
+#: win32/settings/SettingsWindow.cpp:833 win32/settings/SettingsWindow.cpp:1911
+#: win32/settings/SettingsWindow.cpp:2354
 msgctxt "settings"
 msgid "Cancel"
 msgstr "취소"
 
-#: win32/settings/SettingsWindow.cpp:1198
+#: win32/settings/SettingsWindow.cpp:1639
 msgctxt "settings"
 msgid "Loading..."
 msgstr "로드 중..."
 
-#: win32/settings/SettingsWindow.cpp:1234
+#: win32/settings/SettingsWindow.cpp:1682
 msgctxt "settings"
 msgid "Cannot connect to Core. Check that it is running and retry."
 msgstr "Core에 연결할 수 없습니다. 실행 중인지 확인하고 다시 시도하세요."
 
-#: win32/settings/SettingsWindow.cpp:1459
+#: win32/settings/SettingsWindow.cpp:1910
 msgctxt "settings"
 msgid "Add"
 msgstr "추가"
 
-#: win32/settings/SettingsWindow.cpp:1545
+#: win32/settings/SettingsWindow.cpp:1996
 msgctxt "settings"
 msgid "Arabic"
 msgstr "아랍어"
 
-#: win32/settings/SettingsWindow.cpp:1546
+#: win32/settings/SettingsWindow.cpp:1997
 msgctxt "settings"
 msgid "German"
 msgstr "독일어"
 
-#: win32/settings/SettingsWindow.cpp:1547
+#: win32/settings/SettingsWindow.cpp:1998
 msgctxt "settings"
 msgid "Greek"
 msgstr "그리스어"
 
-#: win32/settings/SettingsWindow.cpp:1548
+#: win32/settings/SettingsWindow.cpp:1999
 msgctxt "settings"
 msgid "English"
 msgstr "영어"
 
-#: win32/settings/SettingsWindow.cpp:1549
+#: win32/settings/SettingsWindow.cpp:2000
 msgctxt "settings"
 msgid "Spanish"
 msgstr "스페인어"
 
-#: win32/settings/SettingsWindow.cpp:1550
+#: win32/settings/SettingsWindow.cpp:2001
 msgctxt "settings"
 msgid "French"
 msgstr "프랑스어"
 
-#: win32/settings/SettingsWindow.cpp:1551
+#: win32/settings/SettingsWindow.cpp:2002
 msgctxt "settings"
 msgid "Hebrew"
 msgstr "히브리어"
 
-#: win32/settings/SettingsWindow.cpp:1552
+#: win32/settings/SettingsWindow.cpp:2003
 msgctxt "settings"
 msgid "Italian"
 msgstr "이탈리아어"
 
-#: win32/settings/SettingsWindow.cpp:1553
+#: win32/settings/SettingsWindow.cpp:2004
 msgctxt "settings"
 msgid "Japanese"
 msgstr "일본어"
 
-#: win32/settings/SettingsWindow.cpp:1554
+#: win32/settings/SettingsWindow.cpp:2005
 msgctxt "settings"
 msgid "Korean"
 msgstr "한국어"
 
-#: win32/settings/SettingsWindow.cpp:1555
+#: win32/settings/SettingsWindow.cpp:2006
 msgctxt "settings"
 msgid "Portuguese"
 msgstr "포르투갈어"
 
-#: win32/settings/SettingsWindow.cpp:1556
+#: win32/settings/SettingsWindow.cpp:2007
 msgctxt "settings"
 msgid "Russian"
 msgstr "러시아어"
 
-#: win32/settings/SettingsWindow.cpp:1557
+#: win32/settings/SettingsWindow.cpp:2008
 msgctxt "settings"
 msgid "Thai"
 msgstr "태국어"
 
-#: win32/settings/SettingsWindow.cpp:1558
+#: win32/settings/SettingsWindow.cpp:2009
 msgctxt "settings"
 msgid "Turkish"
 msgstr "튀르키예어"
 
-#: win32/settings/SettingsWindow.cpp:1559
+#: win32/settings/SettingsWindow.cpp:2010
 msgctxt "settings"
 msgid "Ukrainian"
 msgstr "우크라이나어"
 
-#: win32/settings/SettingsWindow.cpp:1560
+#: win32/settings/SettingsWindow.cpp:2011
 msgctxt "settings"
 msgid "Vietnamese"
 msgstr "베트남어"
 
-#: win32/settings/SettingsWindow.cpp:1561
+#: win32/settings/SettingsWindow.cpp:2012
 msgctxt "settings"
 msgid "Wu Chinese"
 msgstr "우어"
 
-#: win32/settings/SettingsWindow.cpp:1562
+#: win32/settings/SettingsWindow.cpp:2013
 msgctxt "settings"
 msgid "Chinese"
 msgstr "중국어"
 
-#: win32/settings/SettingsWindow.cpp:1563
+#: win32/settings/SettingsWindow.cpp:2014
 msgctxt "settings"
 msgid "Chinese (Simplified)"
 msgstr "중국어 (간체)"
 
-#: win32/settings/SettingsWindow.cpp:1564
+#: win32/settings/SettingsWindow.cpp:2015
 msgctxt "settings"
 msgid "Chinese (Hong Kong)"
 msgstr "중국어 (홍콩)"
 
-#: win32/settings/SettingsWindow.cpp:1565
+#: win32/settings/SettingsWindow.cpp:2016
 msgctxt "settings"
 msgid "Chinese (Traditional)"
 msgstr "중국어 (번체)"
 
-#: win32/settings/SettingsWindow.cpp:1566
+#: win32/settings/SettingsWindow.cpp:2017
 msgctxt "settings"
 msgid "Other"
 msgstr "기타"
 
-#: win32/settings/SettingsWindow.cpp:1644
+#: win32/settings/SettingsWindow.cpp:2095
 msgctxt "settings"
 msgid "Pinyin Settings"
 msgstr "병음 설정"
 
-#: win32/settings/SettingsWindow.cpp:1645
+#: win32/settings/SettingsWindow.cpp:2096
 msgctxt "settings"
 msgid "Table Settings"
 msgstr "테이블 설정"
 
-#: win32/settings/SettingsWindow.cpp:1646
+#: win32/settings/SettingsWindow.cpp:2097
 msgctxt "settings"
 msgid "Keyboard Settings"
 msgstr "키보드 설정"
 
-#: win32/settings/SettingsWindow.cpp:1647
+#: win32/settings/SettingsWindow.cpp:2098
 msgctxt "settings"
 msgid "Settings"
 msgstr "설정"
 
-#: win32/settings/SettingsWindow.cpp:1657
+#: win32/settings/SettingsWindow.cpp:2108
 msgctxt "settings"
 msgid "Keyboard layout: Windows"
 msgstr "키보드 레이아웃: Windows"
 
-#: win32/settings/SettingsWindow.cpp:1658
+#: win32/settings/SettingsWindow.cpp:2109
 msgctxt "settings"
 msgid "No settings available"
 msgstr "사용 가능한 설정이 없습니다"
 
-#: win32/settings/SettingsWindow.cpp:1664
+#: win32/settings/SettingsWindow.cpp:2115
 msgctxt "settings"
 msgid "Shuangpin Profile"
 msgstr "쌍병음 프로필"
 
-#: win32/settings/SettingsWindow.cpp:1665
+#: win32/settings/SettingsWindow.cpp:2116
 msgctxt "settings"
 msgid "Candidates Per Page"
 msgstr "페이지당 후보 수"
 
-#: win32/settings/SettingsWindow.cpp:1666
+#: win32/settings/SettingsWindow.cpp:2117
 msgctxt "settings"
 msgid "English Candidates"
 msgstr "영어 후보"
 
-#: win32/settings/SettingsWindow.cpp:1667
+#: win32/settings/SettingsWindow.cpp:2118
 msgctxt "settings"
 msgid "Symbol Candidates"
 msgstr "기호 후보"
 
-#: win32/settings/SettingsWindow.cpp:1668
+#: win32/settings/SettingsWindow.cpp:2119
 msgctxt "settings"
 msgid "Character Decomposition Candidates"
 msgstr "한자 분해 후보"
 
-#: win32/settings/SettingsWindow.cpp:1669
+#: win32/settings/SettingsWindow.cpp:2120
 msgctxt "settings"
 msgid "Extended Chinese Characters"
 msgstr "확장 한자"
 
-#: win32/settings/SettingsWindow.cpp:1670
+#: win32/settings/SettingsWindow.cpp:2121
 msgctxt "settings"
 msgid "Stroke Candidates"
 msgstr "필획 후보"
 
-#: win32/settings/SettingsWindow.cpp:1671
+#: win32/settings/SettingsWindow.cpp:2122
 msgctxt "settings"
 msgid "Prediction"
 msgstr "예측 입력"
 
-#: win32/settings/SettingsWindow.cpp:1672
+#: win32/settings/SettingsWindow.cpp:2123
 msgctxt "settings"
 msgid "Preedit Mode"
 msgstr "사전 편집 모드"
 
-#: win32/settings/SettingsWindow.cpp:1674
+#: win32/settings/SettingsWindow.cpp:2125
 msgctxt "settings"
 msgid "Keep Preedit Cursor at Beginning"
 msgstr "사전 편집 커서를 시작 위치에 고정"
 
-#: win32/settings/SettingsWindow.cpp:1675
+#: win32/settings/SettingsWindow.cpp:2126
 msgctxt "settings"
 msgid "Show Full Pinyin in Preedit"
 msgstr "사전 편집에 전체 병음 표시"
 
-#: win32/settings/SettingsWindow.cpp:1676
+#: win32/settings/SettingsWindow.cpp:2127
 msgctxt "settings"
 msgid "Show Shuangpin Mode"
 msgstr "쌍병음 모드 표시"
 
-#: win32/settings/SettingsWindow.cpp:1677
+#: win32/settings/SettingsWindow.cpp:2128
 msgctxt "settings"
 msgid "Common Mistakes"
 msgstr "자주 틀리는 오타"
 
-#: win32/settings/SettingsWindow.cpp:1678
+#: win32/settings/SettingsWindow.cpp:2129
 msgctxt "settings"
 msgid "Match Letters in Lowercase"
 msgstr "소문자로 문자 일치"
 
-#: win32/settings/SettingsWindow.cpp:1679
+#: win32/settings/SettingsWindow.cpp:2130
 msgctxt "settings"
 msgid "Inner Fuzzy Syllables (xian -> xi'an)"
 msgstr "내부 음절 분리 (xian -> xi'an)"
 
-#: win32/settings/SettingsWindow.cpp:1682
+#: win32/settings/SettingsWindow.cpp:2133
 msgctxt "settings"
 msgid "Inner Fuzzy Syllables for Short Pinyin (qie -> qi'e)"
 msgstr "단축 병음 내부 음절 분리 (qie -> qi'e)"
 
-#: win32/settings/SettingsWindow.cpp:1684
+#: win32/settings/SettingsWindow.cpp:2135
 msgctxt "settings"
 msgid "Match Incomplete Finals (e -> en, eng, ei)"
 msgstr "불완전한 운모 일치 (e -> en, eng, ei)"
 
-#: win32/settings/SettingsWindow.cpp:1686
+#: win32/settings/SettingsWindow.cpp:2137
 msgctxt "settings"
 msgid "Partial Shuangpin Matching for Input Longer Than 4"
 msgstr "4글자 초과 입력 시 부분 쌍병음 일치"
 
-#: win32/settings/SettingsWindow.cpp:1687
+#: win32/settings/SettingsWindow.cpp:2138
 msgctxt "settings"
 msgid "Automatically Select Candidates"
 msgstr "후보 자동 선택"
 
-#: win32/settings/SettingsWindow.cpp:1689
+#: win32/settings/SettingsWindow.cpp:2140
 msgctxt "settings"
 msgid "Unique Candidate Auto-selection Length"
 msgstr "단일 후보 자동 선택 길이"
 
-#: win32/settings/SettingsWindow.cpp:1690
+#: win32/settings/SettingsWindow.cpp:2141
 msgctxt "settings"
 msgid "Commit After Auto-selection"
 msgstr "자동 선택 후 입력 확정"
 
-#: win32/settings/SettingsWindow.cpp:1691
+#: win32/settings/SettingsWindow.cpp:2142
 msgctxt "settings"
 msgid "Commit When Deactivated"
 msgstr "비활성화 시 입력 확정"
 
-#: win32/settings/SettingsWindow.cpp:1692
+#: win32/settings/SettingsWindow.cpp:2143
 msgctxt "settings"
 msgid "Use Full Width"
 msgstr "전각 사용"
 
-#: win32/settings/SettingsWindow.cpp:1693
+#: win32/settings/SettingsWindow.cpp:2144
 msgctxt "settings"
 msgid "Show Code Hints"
 msgstr "코드 힌트 표시"
 
-#: win32/settings/SettingsWindow.cpp:1694
+#: win32/settings/SettingsWindow.cpp:2145
 msgctxt "settings"
 msgid "Learn Word Frequency"
 msgstr "단어 빈도 학습"
 
-#: win32/settings/SettingsWindow.cpp:1695
+#: win32/settings/SettingsWindow.cpp:2146
 msgctxt "settings"
 msgid "Order by Context"
 msgstr "문맥에 따라 정렬"
 
-#: win32/settings/SettingsWindow.cpp:1696
+#: win32/settings/SettingsWindow.cpp:2147
 msgctxt "settings"
 msgid "Use System Language Model"
 msgstr "시스템 언어 모델 사용"
 
-#: win32/settings/SettingsWindow.cpp:1697
+#: win32/settings/SettingsWindow.cpp:2148
 msgctxt "settings"
 msgid "Ordering Policy"
 msgstr "정렬 정책"
 
-#: win32/settings/SettingsWindow.cpp:1698
+#: win32/settings/SettingsWindow.cpp:2149
 msgctxt "settings"
 msgid "Previous Page"
 msgstr "이전 페이지"
 
-#: win32/settings/SettingsWindow.cpp:1699
+#: win32/settings/SettingsWindow.cpp:2150
 msgctxt "settings"
 msgid "Next Page"
 msgstr "다음 페이지"
 
-#: win32/settings/SettingsWindow.cpp:1700
+#: win32/settings/SettingsWindow.cpp:2151
 msgctxt "settings"
 msgid "Previous Candidate"
 msgstr "이전 후보"
 
-#: win32/settings/SettingsWindow.cpp:1701
+#: win32/settings/SettingsWindow.cpp:2152
 msgctxt "settings"
 msgid "Next Candidate"
 msgstr "다음 후보"
 
-#: win32/settings/SettingsWindow.cpp:1702
-#: win32/settings/SettingsWindow.cpp:1705
+#: win32/settings/SettingsWindow.cpp:2153
+#: win32/settings/SettingsWindow.cpp:2156
 msgctxt "settings"
 msgid "Select Current Candidate"
 msgstr "현재 후보 선택"
 
-#: win32/settings/SettingsWindow.cpp:1704
+#: win32/settings/SettingsWindow.cpp:2155
 msgctxt "settings"
 msgid "Choose Last Character from Phrase"
 msgstr "어구의 마지막 글자 선택"
 
-#: win32/settings/SettingsWindow.cpp:1706
+#: win32/settings/SettingsWindow.cpp:2157
 msgctxt "settings"
 msgid "Correction Layout"
 msgstr "오타 교정 레이아웃"
 
-#: win32/settings/SettingsWindow.cpp:1707
+#: win32/settings/SettingsWindow.cpp:2158
 msgctxt "settings"
 msgid "Enable Cloud Pinyin"
 msgstr "클라우드 병음 사용"
 
-#: win32/settings/SettingsWindow.cpp:1708
+#: win32/settings/SettingsWindow.cpp:2159
 msgctxt "settings"
 msgid "Cloud Pinyin Candidate Order"
 msgstr "클라우드 병음 후보 순서"
 
-#: win32/settings/SettingsWindow.cpp:1710
+#: win32/settings/SettingsWindow.cpp:2161
 msgctxt "settings"
 msgid "Show animation when Cloud Pinyin is loading"
 msgstr "클라우드 병음 로드 중 애니메이션 표시"
 
-#: win32/settings/SettingsWindow.cpp:1712
+#: win32/settings/SettingsWindow.cpp:2163
 msgctxt "settings"
 msgid "Always show Cloud Pinyin place holder"
 msgstr "클라우드 병음 자리 표시자 항상 표시"
 
-#: win32/settings/SettingsWindow.cpp:1715
+#: win32/settings/SettingsWindow.cpp:2166
 msgctxt "settings"
 msgid "Keep the current typed text for next input prediction"
 msgstr "다음 입력 예측을 위해 현재 입력된 텍스트 유지"
 
-#: win32/settings/SettingsWindow.cpp:1716
+#: win32/settings/SettingsWindow.cpp:2167
 msgctxt "settings"
 msgid "Number of Predictions"
 msgstr "예측 수"
 
-#: win32/settings/SettingsWindow.cpp:1717
+#: win32/settings/SettingsWindow.cpp:2168
 msgctxt "settings"
 msgid "Number of Phrase Candidates"
 msgstr "어구 후보 수"
 
-#: win32/settings/SettingsWindow.cpp:1719
+#: win32/settings/SettingsWindow.cpp:2170
 msgctxt "settings"
 msgid "Backspace behavior on prediction"
 msgstr "예측 시 백스페이스 동작"
 
-#: win32/settings/SettingsWindow.cpp:1721
+#: win32/settings/SettingsWindow.cpp:2172
 msgctxt "settings"
 msgid "Action when switching input method"
 msgstr "입력기 전환 시 동작"
 
-#: win32/settings/SettingsWindow.cpp:1723
+#: win32/settings/SettingsWindow.cpp:2174
 msgctxt "settings"
 msgid "Use BackSpace to cancel the selection"
 msgstr "백스페이스로 선택 취소"
 
-#: win32/settings/SettingsWindow.cpp:1724
+#: win32/settings/SettingsWindow.cpp:2175
 msgctxt "settings"
 msgid "Commit Raw Input"
 msgstr "원본 입력 확정"
 
-#: win32/settings/SettingsWindow.cpp:1725
+#: win32/settings/SettingsWindow.cpp:2176
 msgctxt "settings"
 msgid "Look up pinyin"
 msgstr "병음 조회"
 
-#: win32/settings/SettingsWindow.cpp:1726
+#: win32/settings/SettingsWindow.cpp:2177
 msgctxt "settings"
 msgid "Sort candidate by code length"
 msgstr "코드 길이순으로 후보 정렬"
 
-#: win32/settings/SettingsWindow.cpp:1728
+#: win32/settings/SettingsWindow.cpp:2179
 msgctxt "settings"
 msgid "Learn auto phrase with phrase"
 msgstr "어구로 자동 어구 학습"
 
-#: win32/settings/SettingsWindow.cpp:1730
+#: win32/settings/SettingsWindow.cpp:2181
 msgctxt "settings"
 msgid "Show space between candidate and hint text"
 msgstr "후보와 힌트 사이에 공백 표시"
 
-#: win32/settings/SettingsWindow.cpp:1732
+#: win32/settings/SettingsWindow.cpp:2183
 msgctxt "settings"
 msgid "Allow use keypad key as table input"
 msgstr "키패드 키를 테이블 입력으로 사용 허용"
 
-#: win32/settings/SettingsWindow.cpp:1744
+#: win32/settings/SettingsWindow.cpp:2195
 msgctxt "settings"
 msgid "Fuzzy Pinyin"
 msgstr "유사음 병음"
 
-#: win32/settings/SettingsWindow.cpp:1746
+#: win32/settings/SettingsWindow.cpp:2197
 msgctxt "settings"
 msgid "Table Global Options"
 msgstr "테이블 전역 옵션"
 
-#: win32/settings/SettingsWindow.cpp:1803
+#: win32/settings/SettingsWindow.cpp:2254
 msgctxt "settings"
 msgid "Do not show"
 msgstr "표시 안 함"
 
-#: win32/settings/SettingsWindow.cpp:1805
+#: win32/settings/SettingsWindow.cpp:2256
 msgctxt "settings"
 msgid "Composing pinyin"
 msgstr "조합 중인 병음"
 
-#: win32/settings/SettingsWindow.cpp:1807
+#: win32/settings/SettingsWindow.cpp:2258
 msgctxt "settings"
 msgid "Commit preview"
 msgstr "확정 미리 보기"
 
-#: win32/settings/SettingsWindow.cpp:1808
+#: win32/settings/SettingsWindow.cpp:2259
 msgctxt "settings"
 msgid "Clear"
 msgstr "지우기"
 
-#: win32/settings/SettingsWindow.cpp:1810
+#: win32/settings/SettingsWindow.cpp:2261
 msgctxt "settings"
 msgid "Commit current preedit"
 msgstr "현재 사전 편집 확정"
 
-#: win32/settings/SettingsWindow.cpp:1812
+#: win32/settings/SettingsWindow.cpp:2263
 msgctxt "settings"
 msgid "Commit default selection"
 msgstr "기본 선택 항목 확정"
 
-#: win32/settings/SettingsWindow.cpp:1814
+#: win32/settings/SettingsWindow.cpp:2265
 msgctxt "settings"
 msgid "Only Clear candidates"
 msgstr "후보만 지우기"
 
-#: win32/settings/SettingsWindow.cpp:1817
+#: win32/settings/SettingsWindow.cpp:2268
 msgctxt "settings"
 msgid "Clear candidates & backspace"
 msgstr "후보 지우기 및 백스페이스"
 
-#: win32/settings/SettingsWindow.cpp:1821
+#: win32/settings/SettingsWindow.cpp:2272
 msgctxt "settings"
 msgid "Backspace when not using on-screen keyboard"
 msgstr "화상 키보드 미사용 시 백스페이스"
 
-#: win32/settings/SettingsWindow.cpp:1822
+#: win32/settings/SettingsWindow.cpp:2273
 msgctxt "settings"
 msgid "None"
 msgstr "없음"
 
-#: win32/settings/SettingsWindow.cpp:1823
+#: win32/settings/SettingsWindow.cpp:2274
 msgctxt "settings"
 msgid "QWERTY"
 msgstr "QWERTY"
 
-#: win32/settings/SettingsWindow.cpp:1902
+#: win32/settings/SettingsWindow.cpp:2353
 msgctxt "settings"
 msgid "Use shortcut"
 msgstr "단축키 사용"
 
-#: win32/settings/SettingsWindow.cpp:1908
+#: win32/settings/SettingsWindow.cpp:2359
 msgctxt "settings"
 msgid "Recording..."
 msgstr "기록 중..."
 
-#: win32/settings/SettingsWindow.cpp:1910
+#: win32/settings/SettingsWindow.cpp:2361
 msgctxt "settings"
 msgid "Recorded shortcut"
 msgstr "기록된 단축키"
 
-#: win32/settings/SettingsWindow.cpp:1924
-#: win32/settings/SettingsWindow.cpp:1978
+#: win32/settings/SettingsWindow.cpp:2375
+#: win32/settings/SettingsWindow.cpp:2429
 msgctxt "settings"
 msgid "Cannot record shortcut."
 msgstr "단축키를 기록할 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:2071
+#: win32/settings/SettingsWindow.cpp:2522
 msgctxt "settings"
 msgid "Check the setting values."
 msgstr "설정 값을 확인하세요."
 
-#: win32/settings/SettingsWindow.cpp:2337
+#: win32/settings/SettingsWindow.cpp:2788
 msgctxt "settings"
 msgid "Pinyin dictionaries are unavailable."
 msgstr "병음 사전을 사용할 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:2339
+#: win32/settings/SettingsWindow.cpp:2790
 msgctxt "settings"
 msgid "Cannot read the dictionary directory."
 msgstr "사전 디렉터리를 읽을 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:2341
+#: win32/settings/SettingsWindow.cpp:2792
 msgctxt "settings"
 msgid "No third-party dictionaries"
 msgstr "타사 사전 없음"
 
-#: win32/settings/SettingsWindow.cpp:2406
+#: win32/settings/SettingsWindow.cpp:2857
 msgctxt "settings"
 msgid "Cannot open the dictionary folder."
 msgstr "사전 폴더를 열 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:2450
+#: win32/settings/SettingsWindow.cpp:2901
 msgctxt "settings"
 msgid "No plugins"
 msgstr "플러그인 없음"
 
-#: win32/settings/SettingsWindow.cpp:2525
+#: win32/settings/SettingsWindow.cpp:2958
+msgctxt "settings"
+msgid "Current render mode: DirectWrite"
+msgstr "현재 렌더링 모드: DirectWrite"
+
+#: win32/settings/SettingsWindow.cpp:2983
+#, c++-format
+msgctxt "settings"
+msgid "Current skin: {0}"
+msgstr "현재 스킨: {0}"
+
+#: win32/settings/SettingsWindow.cpp:2996
+msgctxt "settings"
+msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
+msgstr "WebView2 런타임이 감지되지 않아 DirectWrite 대체 모드가 활성화되었습니다."
+
+#: win32/settings/SettingsWindow.cpp:3002
+#, c++-format
+msgctxt "settings"
+msgid "Renderer status: {0}"
+msgstr "렌더러 상태: {0}"
+
+#: win32/settings/SettingsWindow.cpp:3006
+msgctxt "settings"
+msgid "WebView2 renderer is running."
+msgstr "WebView2 렌더러가 실행 중입니다."
+
+#: win32/settings/SettingsWindow.cpp:3011
+msgctxt "settings"
+msgid "WebView2 Runtime ready (starts automatically when needed)."
+msgstr "WebView2 런타임 준비됨(필요 시 자동 시작)."
+
+#: win32/settings/SettingsWindow.cpp:3047
+msgctxt "settings"
+msgid "Built-in"
+msgstr "기본 제공"
+
+#: win32/settings/SettingsWindow.cpp:3048
+msgctxt "settings"
+msgid "User"
+msgstr "사용자"
+
+#: win32/settings/SettingsWindow.cpp:3050
+msgctxt "settings"
+msgid "Light/Dark"
+msgstr "라이트/다크"
+
+#: win32/settings/SettingsWindow.cpp:3127
+msgctxt "settings"
+msgid "No skins"
+msgstr "스킨 없음"
+
+#: win32/settings/SettingsWindow.cpp:3164
+msgctxt "settings"
+msgid "Cannot open the skin folder."
+msgstr "스킨 폴더를 열 수 없습니다."
+
+#: win32/settings/SettingsWindow.cpp:3199
 msgctxt "settings"
 msgid "Cannot open the plugin folder."
 msgstr "플러그인 폴더를 열 수 없습니다."
 
-#: win32/settings/SettingsWindow.cpp:2592
+#: win32/settings/SettingsWindow.cpp:3266
 msgctxt "settings"
 msgid "Unavailable"
 msgstr "사용 불가"
 
-#: win32/settings/SettingsWindow.cpp:2597
+#: win32/settings/SettingsWindow.cpp:3271
 msgctxt "settings"
 msgid "Recording"
 msgstr "기록 중"
 
-#: win32/settings/SettingsWindow.cpp:2599
+#: win32/settings/SettingsWindow.cpp:3273
 #, c++-format
 msgctxt "settings"
 msgid "{0} log files, {1} bytes"
 msgstr "로그 파일 {0}개, {1}바이트"
 
 #: win32/settings/main.cpp:124
+#, fuzzy
 msgctxt "settings"
-msgid "The Windows App SDK 1.8 ARM64 runtime is required."
+msgid "The Windows App SDK 1.8 ARM64 runtime is required.The Windows App SDK 1.8 x64 runtime is required."
 msgstr "Windows App SDK 1.8 ARM64 런타임이 필요합니다."
 
-#: win32/settings/main.cpp:126
-msgctxt "settings"
-msgid "The Windows App SDK 1.8 x64 runtime is required."
-msgstr "Windows App SDK 1.8 x64 런타임이 필요합니다."
-
-#: win32/settings/main.cpp:215
+#: win32/settings/main.cpp:220
 msgctxt "settings"
 msgid "Cannot initialize the Fcitx5 settings service."
 msgstr "Fcitx5 설정 서비스를 초기화할 수 없습니다."
@@ -938,62 +1067,62 @@ msgctxt "menu"
 msgid "Reading input method menu..."
 msgstr "입력기 메뉴 읽는 중..."
 
-#: win32/tsf/aboutwindow.cpp:54
+#: win32/tsf/aboutwindow.cpp:56
 msgctxt "about"
 msgid "Architecture: "
 msgstr "아키텍처: "
 
-#: win32/tsf/aboutwindow.cpp:56
+#: win32/tsf/aboutwindow.cpp:58
 msgctxt "about"
 msgid "Unknown"
 msgstr "알 수 없음"
 
-#: win32/tsf/aboutwindow.cpp:58
+#: win32/tsf/aboutwindow.cpp:60
 msgctxt "about"
 msgid "CI build: "
 msgstr "CI 빌드: "
 
-#: win32/tsf/aboutwindow.cpp:62
+#: win32/tsf/aboutwindow.cpp:64
 msgctxt "about"
 msgid "Local build (no CI information)"
 msgstr "로컬 빌드 (CI 정보 없음)"
 
-#: win32/tsf/aboutwindow.cpp:63
+#: win32/tsf/aboutwindow.cpp:65
 msgctxt "about"
 msgid "Commit: "
 msgstr "커밋: "
 
-#: win32/tsf/aboutwindow.cpp:65 win32/tsf/aboutwindow.cpp:69
+#: win32/tsf/aboutwindow.cpp:67 win32/tsf/aboutwindow.cpp:71
 msgctxt "about"
 msgid "Unavailable"
 msgstr "사용 불가"
 
-#: win32/tsf/aboutwindow.cpp:67
+#: win32/tsf/aboutwindow.cpp:69
 msgctxt "about"
 msgid "Commit time: "
 msgstr "커밋 시간: "
 
-#: win32/tsf/aboutwindow.cpp:158 win32/tsf/aboutwindow.cpp:245
+#: win32/tsf/aboutwindow.cpp:160 win32/tsf/aboutwindow.cpp:247
 msgctxt "about"
 msgid "About Fcitx5"
 msgstr "Fcitx5 정보"
 
-#: win32/tsf/aboutwindow.cpp:162
+#: win32/tsf/aboutwindow.cpp:164
 msgctxt "about"
 msgid "GPL-3.0 License"
 msgstr "GPL-3.0 라이선스"
 
-#: win32/tsf/aboutwindow.cpp:163
+#: win32/tsf/aboutwindow.cpp:165
 msgctxt "about"
 msgid "Repository Homepage"
 msgstr "저장소 홈페이지"
 
-#: win32/tsf/aboutwindow.cpp:164
+#: win32/tsf/aboutwindow.cpp:166
 msgctxt "about"
 msgid "Close"
 msgstr "닫기"
 
-#: win32/tsf/aboutwindow.cpp:244
+#: win32/tsf/aboutwindow.cpp:246
 msgctxt "about"
 msgid "Cannot open link."
 msgstr "링크를 열 수 없습니다."
@@ -1029,7 +1158,7 @@ msgctxt "settings"
 msgid "Windows error: {0}"
 msgstr "Windows 오류: {0}"
 
-#: src/main.cpp:260
+#: src/main.cpp:264
 msgctxt "settings"
 msgid "Cannot stop or restart Fcitx5 services."
 msgstr "Fcitx5 서비스를 중지하거나 다시 시작할 수 없습니다."
@@ -1154,97 +1283,6 @@ msgctxt "input-method"
 msgid "Wubi Pinyin"
 msgstr "오필 병음"
 
-#: win32/settings/SettingsWindow.cpp:108
-msgctxt "settings"
-msgid "Active"
-msgstr "사용 중"
-
-#: win32/settings/SettingsWindow.cpp:110
-msgctxt "settings"
-msgid "Invalid"
-msgstr "잘못됨"
-
-#: win32/settings/SettingsWindow.cpp:112
-msgctxt "settings"
-msgid "Available"
-msgstr "사용 가능"
-
-#: win32/settings/SettingsWindow.cpp:291
-msgctxt "settings"
-msgid "Skins"
-msgstr "스킨"
-
-#: win32/settings/SettingsWindow.cpp:292
-msgctxt "settings"
-msgid "Use WebView skin rendering"
-msgstr "WebView 스킨 렌더링 사용"
-
-#: win32/settings/SettingsWindow.cpp:294
-msgctxt "settings"
-msgid "Render candidate windows with WebView2 and custom skins (falls back to DirectWrite automatically if unavailable)."
-msgstr "WebView2와 사용자 지정 스킨으로 후보 창을 렌더링합니다(사용할 수 없는 경우 DirectWrite로 자동 전환)."
-
-#: win32/settings/SettingsWindow.cpp:297
-msgctxt "settings"
-msgid "Open Skin Folder"
-msgstr "스킨 폴더 열기"
-
-#: win32/settings/SettingsWindow.cpp:298
-msgctxt "settings"
-msgid "Refresh"
-msgstr "새로 고침"
-
-#: win32/settings/SettingsWindow.cpp:2695
-msgctxt "settings"
-msgid "Current render mode: DirectWrite"
-msgstr "현재 렌더링 모드: DirectWrite"
-
-#: win32/settings/SettingsWindow.cpp:2719
-msgctxt "settings"
-msgid "Current skin: {0}"
-msgstr "현재 스킨: {0}"
-
-#: win32/settings/SettingsWindow.cpp:2731
-msgctxt "settings"
-msgid "WebView2 Runtime not detected; DirectWrite fallback is active."
-msgstr "WebView2 런타임이 감지되지 않아 DirectWrite 대체 모드가 활성화되었습니다."
-
-#: win32/settings/SettingsWindow.cpp:2735
-msgctxt "settings"
-msgid "Renderer status: {0}"
-msgstr "렌더러 상태: {0}"
-
-#: win32/settings/SettingsWindow.cpp:2739
-msgctxt "settings"
-msgid "WebView2 renderer is running."
-msgstr "WebView2 렌더러가 실행 중입니다."
-
-#: win32/settings/SettingsWindow.cpp:2744
-msgctxt "settings"
-msgid "WebView2 Runtime ready (starts automatically when needed)."
-msgstr "WebView2 런타임 준비됨(필요 시 자동 시작)."
-
-#: win32/settings/SettingsWindow.cpp:2780
-msgctxt "settings"
-msgid "Built-in"
-msgstr "기본 제공"
-
-#: win32/settings/SettingsWindow.cpp:2781
-msgctxt "settings"
-msgid "User"
-msgstr "사용자"
-
-#: win32/settings/SettingsWindow.cpp:2783
-msgctxt "settings"
-msgid "Light/Dark"
-msgstr "라이트/다크"
-
-#: win32/settings/SettingsWindow.cpp:2849
-msgctxt "settings"
-msgid "No skins"
-msgstr "스킨 없음"
-
-#: win32/settings/SettingsWindow.cpp:2886
-msgctxt "settings"
-msgid "Cannot open the skin folder."
-msgstr "스킨 폴더를 열 수 없습니다."
+#~ msgctxt "settings"
+#~ msgid "The Windows App SDK 1.8 x64 runtime is required."
+#~ msgstr "Windows App SDK 1.8 x64 런타임이 필요합니다."

@@ -1,0 +1,64 @@
+diff --git a/modules/chttrans/chttrans.cpp b/modules/chttrans/chttrans.cpp
+index 1e61e92..043bcdc 100644
+--- a/modules/chttrans/chttrans.cpp
++++ b/modules/chttrans/chttrans.cpp
+@@ -52,13 +52,20 @@ using namespace fcitx;
+ std::unordered_map<std::string, std::vector<std::filesystem::path>>
+ openCCBuiltInPath() {
+     std::unordered_map<std::string, std::vector<std::filesystem::path>> result;
++#ifdef _WIN32
++    const auto dataDir = StandardPaths::fcitxPath("datadir");
++    if (!dataDir.empty()) {
++        result["datadir"].push_back(dataDir);
++        result["pkgdatadir"].push_back(dataDir / "opencc");
++    }
++#endif
+     std::filesystem::path prefix;
+ #ifdef OPENCC_PREFIX
+     prefix = OPENCC_PREFIX;
+ #endif
+     if (!prefix.empty()) {
+-        result["datadir"] = {prefix / "share"};
+-        result["pkgdatadir"] = {prefix / "share/opencc"};
++        result["datadir"].push_back(prefix / "share");
++        result["pkgdatadir"].push_back(prefix / "share/opencc");
+     }
+     return result;
+ }
+@@ -73,7 +80,8 @@ static ChttransIMType inputMethodEntryType(const InputMethodEntry &entry) {
+     if (entry.languageCode() == "zh_CN") {
+         return ChttransIMType::Simp;
+     }
+-    if (entry.languageCode() == "zh_HK" || entry.languageCode() == "zh_TW") {
++    if (entry.languageCode() == "zh_HK" || entry.languageCode() == "zh_TW" ||
++        entry.languageCode() == "wuu" || entry.languageCode() == "yue") {
+         return ChttransIMType::Trad;
+     }
+     return ChttransIMType::Other;
+@@ -206,6 +214,7 @@ void Chttrans::toggle(InputContext *ic) {
+         enabledIM_.insert(entry->uniqueName());
+     }
+     syncToConfig();
++    fcitx::safeSaveAsIni(config_, "conf/chttrans.conf");
+     toggleAction_.update(ic);
+     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+     ic->updatePreedit();
+@@ -273,15 +282,15 @@ const Configuration *Chttrans::getConfig() const {
+             std::string strBuf(std::istreambuf_iterator<char>(in), {});
+             const auto jv = nlohmann::json::parse(strBuf);
+             auto name = jv.at("name").get<std::string>();
+-            std::string description = file.first.stem();
++            std::string description = file.first.stem().string();
+             if (!name.empty()) {
+                 description = std::format("{0}: {1}", description,
+                                           C_("OpenCC Profile", name));
+             }
+-            profiles.emplace_back(file.first, std::move(description));
++            profiles.emplace_back(file.first.string(), std::move(description));
+         } catch (const std::exception &e) {
+             FCITX_WARN() << "Failed to parse " << file.first;
+-            profiles.emplace_back(file.first, file.first);
++            profiles.emplace_back(file.first.string(), file.first.string());
+         }
+     }
+     config_.openCCS2TProfile.annotation().setProfiles(profiles);

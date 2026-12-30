@@ -92,6 +92,11 @@ class PipeClient {
     bool setMethodConfig(const ipc::MethodConfigRequest &config,
                          ipc::MethodConfigReply &reply,
                          IpcError *error = nullptr);
+    bool getAddonConfig(const std::string &id, ipc::MethodConfigReply &reply,
+                        IpcError *error = nullptr);
+    bool setAddonConfig(const ipc::MethodConfigRequest &config,
+                        ipc::MethodConfigReply &reply,
+                        IpcError *error = nullptr);
     bool getSettings(ipc::SettingsReply &reply, IpcError *error = nullptr);
     bool getGlobalSettings(ipc::GlobalSettingsReply &reply,
                            IpcError *error = nullptr);

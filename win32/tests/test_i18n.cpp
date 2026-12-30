@@ -145,7 +145,7 @@ int main() {
     {
         std::ifstream input(file);
         const std::string contents{std::istreambuf_iterator<char>(input), {}};
-        assert(contents.find("Version=5") != std::string::npos);
+        assert(contents.find("Version=6") != std::string::npos);
         assert(contents.find("DetailedLogging=false") != std::string::npos);
         assert(contents.find("CandidateLayout=vertical") != std::string::npos);
         assert(contents.find("CandidateRenderMode=webview") !=
@@ -225,14 +225,30 @@ int main() {
     assert(i18n::readSettings(file, reloaded) && reloaded.revision == 30 &&
            reloaded.candidateLayout == ipc::CandidateLayout::Horizontal &&
            reloaded.candidateRenderMode == ipc::CandidateRenderMode::WebView &&
-           reloaded.activeSkin == "win11-fluent");
+           reloaded.activeSkin == "win11-fluent" &&
+           reloaded.shortcuts[ipc::kShortcutToggleChttrans] ==
+               "Control+Shift+F");
+    assert(ipc::replaceFile(
+        file, "[General]\nVersion=5\nLanguage=en\nRevision=30\n"
+              "DetailedLogging=false\nCandidateLayout=horizontal\n"
+              "CandidateRenderMode=webview\nActiveSkin=win11-fluent\n"
+              "[Shortcuts]\n0=Control+Shift+F\n1=Control+Alt+1\n"
+              "2=Control+Alt+2\n3=Control+Alt+3\n4=Control+Alt+4\n"
+              "5=Control+Alt+5\n"));
+    assert(i18n::readSettings(file, reloaded) && reloaded.revision == 30 &&
+           reloaded.shortcuts[0] == "Control+Shift+F" &&
+           reloaded.shortcuts[ipc::kShortcutToggleChttrans].empty());
     request = reloaded;
+    request.shortcuts[0] = "Control+space";
+    request.shortcuts[ipc::kShortcutToggleChttrans] = "Control+Shift+T";
     request.candidateRenderMode = ipc::CandidateRenderMode::DirectWrite;
     request.activeSkin = "macos-default";
     assert(i18n::saveSettings(file, request, actual) ==
            ipc::SettingsError::None);
     assert(i18n::readSettings(file, reloaded) && reloaded == actual &&
            reloaded.revision == 31 &&
+           reloaded.shortcuts[ipc::kShortcutToggleChttrans] ==
+               "Control+Shift+T" &&
            reloaded.candidateRenderMode ==
                ipc::CandidateRenderMode::DirectWrite &&
            reloaded.activeSkin == "macos-default");

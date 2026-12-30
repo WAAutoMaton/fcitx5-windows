@@ -19,7 +19,7 @@ int main() {
     wideIds.requestId = 0x8877665544332211ULL;
     wideIds.contextId = 0xffeeddccbbaa0099ULL;
     const std::vector<uint8_t> expected = {
-        0x58, 0x43, 0x57, 0x46, 20,   0,    8,    0,    0,    0,
+        0x58, 0x43, 0x57, 0x46, 21,   0,    8,    0,    0,    0,
         0,    0,    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
         0x99, 0,    0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
     assert(encodeFrame(wideIds) == expected && expected.size() == kHeaderSize);
@@ -169,10 +169,13 @@ int main() {
     assert(globalSettingsRequest(MessageType::StopServices));
     assert(globalSettingsRequest(MessageType::GetGlobalSettings));
     assert(globalSettingsRequest(MessageType::SetGlobalSettings));
+    assert(globalSettingsRequest(MessageType::GetAddonConfig));
+    assert(globalSettingsRequest(MessageType::SetAddonConfig));
+    assert(!globalSettingsRequest(MessageType::AddonConfigReply));
     assert(globalSettingsRequest(MessageType::GetSkins));
     assert(!globalSettingsRequest(MessageType::AttachRenderChannel));
     assert(!globalSettingsRequest(MessageType::HoverCandidate));
-    assert(kVersion == 20);
+    assert(kVersion == 21);
     assert(validCandidateHoverTarget(CandidateHoverTarget::None));
     assert(validCandidateHoverTarget(CandidateHoverTarget::Candidate));
     assert(validCandidateHoverTarget(CandidateHoverTarget::PrevPage));
@@ -241,6 +244,7 @@ int main() {
     assert(!decodeGlobalSettings(globalPayload, restoredGlobal));
     global.shortcuts[0] = "Control+Shift+J\nAlt+<59>";
     global.shortcuts[5].clear();
+    global.shortcuts[kShortcutToggleChttrans] = "Control+Shift+T";
     assert(decodeGlobalSettings(encodeGlobalSettings(global), restoredGlobal) &&
            restoredGlobal == global);
     auto oversizedGlobal = global;

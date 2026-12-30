@@ -19,7 +19,7 @@ $log = "$root/build/inputmethods-test/$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force $log | Out-Null
 $configuration = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Fcitx5/config/fcitx5'
 $backups = @{}
-foreach ($relative in @('conf/pinyin.conf', 'table/wbx.conf')) {
+foreach ($relative in @('conf/pinyin.conf', 'conf/chttrans.conf', 'table/wbx.conf')) {
     $path = Join-Path $configuration $relative
     $backups[$path] = if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllBytes($path) } else { $null }
 }

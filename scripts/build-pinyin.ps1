@@ -158,10 +158,24 @@ try {
         Invoke-Checked 'cmake' @('-E', 'copy_directory', "$cache/usr/lib/libime", "$Prefix/lib/libime")
     }
     Invoke-Checked 'cmake' (@('-S', "$root/plugins/fcitx5-chinese-addons", '-B', "$BuildRoot/pinyin-addons",
-        '-DENABLE_GUI=OFF', '-DENABLE_OPENCC=OFF', '-DENABLE_CLOUDPINYIN=OFF',
+        '-DENABLE_GUI=OFF', '-DENABLE_OPENCC=ON', '-DENABLE_CLOUDPINYIN=OFF',
         '-DENABLE_DATA=ON', '-DENABLE_TOOLS=OFF') + $common + $dependencyOptions)
     Invoke-Checked 'cmake' @('--build', "$BuildRoot/pinyin-addons", '-j', "$Jobs")
     Invoke-Checked 'cmake' @('--install', "$BuildRoot/pinyin-addons")
+
+    $openccData = @("$DependencyPrefix/share/opencc", "$sysroot/share/opencc") |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
+        Select-Object -First 1
+    if (!$openccData) { throw "Missing OpenCC data directory in $sysroot/share/opencc" }
+    New-Item -ItemType Directory -Force "$Prefix/share/opencc" | Out-Null
+    Copy-Item -Path "$openccData/*" -Destination "$Prefix/share/opencc" -Recurse -Force
+    $openccLicense = @("$DependencyPrefix/share/licenses/opencc/LICENSE", "$sysroot/share/licenses/opencc/LICENSE") |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
+        Select-Object -First 1
+    if ($openccLicense) {
+        New-Item -ItemType Directory -Force "$Prefix/licenses" | Out-Null
+        Copy-Item -LiteralPath $openccLicense -Destination "$Prefix/licenses/opencc-LICENSE" -Force
+    }
 
     $pending = [Collections.Generic.Queue[string]]::new()
     $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -187,7 +201,9 @@ try {
             }
         }
     }
-    foreach ($resource in @('share/libime/sc.dict', 'lib/libime/zh_CN.lm', 'lib/fcitx5/libpinyin.dll')) {
+    foreach ($resource in @('share/libime/sc.dict', 'lib/libime/zh_CN.lm', 'lib/fcitx5/libpinyin.dll',
+            'lib/fcitx5/libchttrans.dll', 'share/fcitx5/chttrans/gbks2t.tab',
+            'share/opencc/s2t.json', 'share/opencc/t2s.json')) {
         if (!(Test-Path "$Prefix/$resource")) { throw "Missing Pinyin resource: $resource" }
     }
     Write-Host "Pinyin Core is ready: $Prefix/bin/Fcitx5.exe"

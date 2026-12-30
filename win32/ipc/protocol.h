@@ -12,9 +12,10 @@
 namespace fcitx::win32::ipc {
 
 constexpr uint32_t kMagic = 0x46574358;
-// Bumped from 19: MessageType::Error now carries a structured ErrorReply
-// payload instead of a plain string (or no payload at all).
-constexpr uint16_t kVersion = 20;
+// Bumped from 20: adds GetAddonConfig/SetAddonConfig/AddonConfigReply for
+// shared module configuration (chttrans) and extends GlobalSettings.shortcuts
+// with slot 6 for toggling Simplified/Traditional Chinese.
+constexpr uint16_t kVersion = 21;
 constexpr uint32_t kMaxPayloadSize = 1024 * 1024;
 constexpr size_t kHeaderSize = 28;
 
@@ -69,6 +70,9 @@ enum class MessageType : uint16_t {
     AttachRenderChannel = 48,
     RenderChannelReply = 49,
     HoverCandidate = 50,
+    GetAddonConfig = 51,
+    SetAddonConfig = 52,
+    AddonConfigReply = 53,
 };
 
 enum class CandidateAction : uint8_t {
@@ -149,11 +153,13 @@ enum class UiLanguage : uint8_t {
     Korean = 5,
 };
 
-using Shortcuts = std::array<std::string, 6>;
+constexpr size_t kShortcutToggleChttrans = 6;
+using Shortcuts = std::array<std::string, 7>;
 
 inline Shortcuts defaultShortcuts() {
     return {"Control+space", "Control+Alt+1", "Control+Alt+2",
-            "Control+Alt+3", "Control+Alt+4", "Control+Alt+5"};
+            "Control+Alt+3", "Control+Alt+4", "Control+Alt+5",
+            "Control+Shift+F"};
 }
 
 struct GlobalSettings {
@@ -216,6 +222,8 @@ constexpr bool globalSettingsRequest(MessageType type) {
            type == MessageType::SetInputMethods ||
            type == MessageType::GetMethodConfig ||
            type == MessageType::SetMethodConfig ||
+           type == MessageType::GetAddonConfig ||
+           type == MessageType::SetAddonConfig ||
            type == MessageType::GetGlobalSettings ||
            type == MessageType::SetGlobalSettings ||
            type == MessageType::OpenUserDataFolder ||

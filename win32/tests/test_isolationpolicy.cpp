@@ -47,6 +47,8 @@ int main() {
                    type != ipc::MessageType::SetGlobalSettings &&
                    type != ipc::MessageType::SetInputMethods &&
                    type != ipc::MessageType::SetMethodConfig &&
+                   type != ipc::MessageType::GetAddonConfig &&
+                   type != ipc::MessageType::SetAddonConfig &&
                    type != ipc::MessageType::GetDictionaries &&
                    type != ipc::MessageType::GetPlugins &&
                    type != ipc::MessageType::GetSkins &&
@@ -59,5 +61,7 @@ int main() {
         ipc::restrictedRequestAllowed(ipc::MessageType::AttachRenderChannel));
     assert(ipc::restrictedRequestAllowed(ipc::MessageType::HoverCandidate));
     assert(!ipc::restrictedRequestAllowed(ipc::MessageType::GetSkins));
+    assert(!ipc::restrictedRequestAllowed(ipc::MessageType::GetAddonConfig));
+    assert(!ipc::restrictedRequestAllowed(ipc::MessageType::SetAddonConfig));
     assert(!(ipc::kInputPipeAccess & FILE_CREATE_PIPE_INSTANCE));
 }

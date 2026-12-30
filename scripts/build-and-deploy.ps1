@@ -227,8 +227,9 @@ try {
     & "$PSScriptRoot/deploy-tsf.ps1" -Architecture $primaryTsfArch -Prefix $staging -TsfBuild $tsfBuild -TsfX86Build $tsfX86Build
 
     Write-Host '[4/5] Validate staged outputs and run default CTest tests.'
-    foreach ($file in @('bin/Fcitx5.exe', 'lib/fcitx5/libpinyin.dll', 'share/libime/sc.dict',
-            'lib/libime/zh_CN.lm', $primaryTsfDll,
+    foreach ($file in @('bin/Fcitx5.exe', 'lib/fcitx5/libpinyin.dll', 'lib/fcitx5/libchttrans.dll',
+            'share/libime/sc.dict', 'lib/libime/zh_CN.lm',
+            'share/opencc/s2t.json', 'share/opencc/t2s.json', $primaryTsfDll,
             'setup/Fcitx5SetupHelper.exe', 'setup/Fcitx5Upgrade.exe', 'settings/Fcitx5Settings.exe')) {
         if (!(Test-Path -LiteralPath "$staging/$file" -PathType Leaf)) {
             throw "Missing staged output: $file"

@@ -132,10 +132,12 @@ bool readSettings(const std::filesystem::path &path,
         std::istringstream input(data);
         boost::property_tree::read_ini(input, tree);
         const auto version = tree.get<std::string>("General.Version");
-        const bool hasShortcuts =
-            version == "3" || version == "4" || version == "5";
-        const bool hasCandidateLayout = version == "4" || version == "5";
-        const bool hasRenderMode = version == "5";
+        const bool hasShortcuts = version == "3" || version == "4" ||
+                                  version == "5" || version == "6";
+        const bool hasCandidateLayout =
+            version == "4" || version == "5" || version == "6";
+        const bool hasRenderMode = version == "5" || version == "6";
+        const bool hasChttransShortcut = version == "6";
         if (tree.size() != (hasShortcuts ? 2 : 1) ||
             (!hasShortcuts && version != "1" && version != "2") ||
             tree.get_child("General").size() != (version == "1"       ? 3
@@ -166,13 +168,18 @@ bool readSettings(const std::filesystem::path &path,
             parsed.detailedLogging = detailed == "true" || detailed == "True";
         }
         if (hasShortcuts) {
-            if (tree.get_child("Shortcuts").size() != parsed.shortcuts.size())
+            const size_t expectedShortcuts =
+                hasChttransShortcut ? parsed.shortcuts.size() : 6;
+            if (tree.get_child("Shortcuts").size() != expectedShortcuts)
                 return false;
-            for (size_t i = 0; i < parsed.shortcuts.size(); ++i) {
+            for (size_t i = 0; i < expectedShortcuts; ++i) {
                 auto value =
                     tree.get<std::string>("Shortcuts." + std::to_string(i));
                 std::replace(value.begin(), value.end(), ';', '\n');
                 parsed.shortcuts[i] = std::move(value);
+            }
+            if (!hasChttransShortcut && !ipc::validShortcuts(parsed.shortcuts)) {
+                parsed.shortcuts[ipc::kShortcutToggleChttrans].clear();
             }
             if (!ipc::validShortcuts(parsed.shortcuts))
                 return false;
@@ -259,7 +266,7 @@ ipc::SettingsError saveSettings(const std::filesystem::path &path,
     if (changed)
         ++saved.revision;
     boost::property_tree::ptree tree;
-    tree.put("General.Version", "5");
+    tree.put("General.Version", "6");
     tree.put("General.Language", names[static_cast<unsigned>(saved.language)]);
     tree.put("General.Revision", std::to_string(saved.revision));
     tree.put("General.DetailedLogging",

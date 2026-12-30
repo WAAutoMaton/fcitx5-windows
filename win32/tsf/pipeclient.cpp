@@ -489,6 +489,42 @@ bool PipeClient::setMethodConfig(const ipc::MethodConfigRequest &config,
     return true;
 }
 
+bool PipeClient::getAddonConfig(const std::string &id,
+                                ipc::MethodConfigReply &reply,
+                                IpcError *error) {
+    ipc::Frame response;
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::GetAddonConfig, 0,
+                 ipc::encodeMethodConfigRequest({id, 0, {}}), response, error,
+                 &generation)) {
+        return false;
+    }
+    if (response.type != ipc::MessageType::AddonConfigReply ||
+        !ipc::decodeMethodConfig(response.payload, reply)) {
+        return rejectProtocol(error, "unexpected addon config reply",
+                              generation);
+    }
+    return true;
+}
+
+bool PipeClient::setAddonConfig(const ipc::MethodConfigRequest &config,
+                                ipc::MethodConfigReply &reply,
+                                IpcError *error) {
+    ipc::Frame response;
+    uint64_t generation = 0;
+    if (!request(ipc::MessageType::SetAddonConfig, 0,
+                 ipc::encodeMethodConfigRequest(config), response, error,
+                 &generation)) {
+        return false;
+    }
+    if (response.type != ipc::MessageType::AddonConfigReply ||
+        !ipc::decodeMethodConfig(response.payload, reply)) {
+        return rejectProtocol(error, "unexpected addon config reply",
+                              generation);
+    }
+    return true;
+}
+
 bool PipeClient::getSettings(ipc::SettingsReply &reply, IpcError *error) {
     ipc::Frame response;
     uint64_t generation = 0;

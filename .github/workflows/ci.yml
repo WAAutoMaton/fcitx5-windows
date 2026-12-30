@@ -52,6 +52,8 @@ jobs:
             'mingw-w64-clang-x86_64-libuv',
             'mingw-w64-clang-x86_64-boost',
             'mingw-w64-clang-x86_64-zstd',
+            'mingw-w64-clang-x86_64-opencc',
+            'mingw-w64-clang-x86_64-nlohmann-json',
             'mingw-w64-clang-x86_64-glib2',
             'mingw-w64-clang-x86_64-libgee',
             'mingw-w64-clang-x86_64-json-glib',
@@ -421,6 +423,8 @@ jobs:
             mingw-w64-clang-aarch64-libuv
             mingw-w64-clang-aarch64-boost
             mingw-w64-clang-aarch64-zstd
+            mingw-w64-clang-aarch64-opencc
+            mingw-w64-clang-aarch64-nlohmann-json
             mingw-w64-clang-aarch64-glib2
             mingw-w64-clang-aarch64-libgee
             mingw-w64-clang-aarch64-json-glib

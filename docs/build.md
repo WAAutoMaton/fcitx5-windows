@@ -35,7 +35,7 @@ tools and runtimes are already installed):
 | Component | Requirements |
 | --- | --- |
 | Shared tools | CMake 3.27+, Git and PowerShell |
-| Core / input methods (x64) | MSYS2 `clang64` Clang, Ninja, pkgconf, ECM, dlfcn, libuv, gettext, Boost headers/iostreams and zstd; pinned libime/`fcitx5-chinese-addons` data supplies Pinyin, Shuangpin and base table methods |
+| Core / input methods (x64) | MSYS2 `clang64` Clang, Ninja, pkgconf, ECM, dlfcn, libuv, gettext, Boost headers/iostreams, zstd, OpenCC (`opencc`) and `nlohmann-json`; pinned libime/`fcitx5-chinese-addons` data supplies Pinyin, Shuangpin, OpenCC-backed Simplified/Traditional conversion and base table methods |
 | Core / input methods (ARM64) | MSYS2 `clangarm64` toolchain and matching ARM64 packages (`mingw-w64-clang-aarch64-*`) |
 | Full plugin edition | Git LFS; Python 3 for Mozc data embedding; matching `clang64` (`mingw-w64-clang-x86_64-*`) or `clangarm64` (`mingw-w64-clang-aarch64-*`) `librime`, `librime-data`, `glib2`, `db`, `libgee` and `json-glib` |
 | TSF | Standalone LLVM (`clang`, `clang++`, `llvm-rc`; LLVM 22+ required with MSVC 14.52+, CI pins `22.1.8` for both `win64` and `woa64`), Windows SDK, ImageMagick (`magick`); MSVC x64/x86 tools + ATL (`VC.Tools.x86.x64`, `VC.ATLMFC`) for x64/x86, plus `VC.Tools.ARM64`, `VC.Tools.ARM64EC` and `VC.ATL.ARM64` for ARM64X |

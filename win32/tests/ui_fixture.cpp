@@ -24,6 +24,10 @@ int wmain(int argc, wchar_t **argv) {
                         "zh_CN"}};
     bool prediction = false;
     std::string prevPage = "Up\nminus";
+    uint64_t chttransRevision = 1;
+    std::string chttransEngine = "OpenCC";
+    std::string chttransS2T = "default";
+    std::string chttransT2S = "default";
     ipc::ServiceSecurity security;
     for (;;) {
         HANDLE pipe = CreateNamedPipeW(
@@ -123,6 +127,66 @@ int wmain(int argc, wchar_t **argv) {
                                                    ipc::ConfigKind::KeyList});
                 }
                 reply.type = ipc::MessageType::MethodConfigReply;
+                reply.payload = ipc::encodeMethodConfig(description);
+                break;
+            }
+            case ipc::MessageType::GetAddonConfig:
+            case ipc::MessageType::SetAddonConfig: {
+                ipc::MethodConfigRequest config;
+                if (!ipc::decodeMethodConfigRequest(request.payload, config))
+                    break;
+                ipc::MethodConfigReply description;
+                description.id = config.id;
+                description.panel = config.id;
+                description.revision = chttransRevision;
+                if (config.id != "chttrans") {
+                    description.error = ipc::SettingsError::Unavailable;
+                } else {
+                    if (request.type == ipc::MessageType::SetAddonConfig) {
+                        for (const auto &value : config.values) {
+                            if (value.path == "Engine")
+                                chttransEngine = value.value;
+                            else if (value.path == "OpenCCS2TProfile")
+                                chttransS2T = value.value;
+                            else if (value.path == "OpenCCT2SProfile")
+                                chttransT2S = value.value;
+                        }
+                        ++chttransRevision;
+                        description.revision = chttransRevision;
+                    }
+                    description.options.push_back(
+                        {"Engine",
+                         "Translate engine",
+                         chttransEngine,
+                         "OpenCC",
+                         ipc::ConfigKind::Enum,
+                         INT32_MIN,
+                         INT32_MAX,
+                         {{"Native", "Native"}, {"OpenCC", "OpenCC"}}});
+                    description.options.push_back(
+                        {"OpenCCS2TProfile",
+                         "OpenCC profile for Simplified to Traditional",
+                         chttransS2T,
+                         "default",
+                         ipc::ConfigKind::Enum,
+                         INT32_MIN,
+                         INT32_MAX,
+                         {{"default", "Default"},
+                          {"s2t.json", "s2t"},
+                          {"s2tw.json", "s2tw"}}});
+                    description.options.push_back(
+                        {"OpenCCT2SProfile",
+                         "OpenCC profile for Traditional to Simplified",
+                         chttransT2S,
+                         "default",
+                         ipc::ConfigKind::Enum,
+                         INT32_MIN,
+                         INT32_MAX,
+                         {{"default", "Default"},
+                          {"t2s.json", "t2s"},
+                          {"tw2s.json", "tw2s"}}});
+                }
+                reply.type = ipc::MessageType::AddonConfigReply;
                 reply.payload = ipc::encodeMethodConfig(description);
                 break;
             }

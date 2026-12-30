@@ -151,7 +151,7 @@ try {
     (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For {
         $saved = [IO.File]::ReadAllText($file)
-        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=macos-default')
+        $saved.Contains('Version=6') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=macos-default')
     } 'windows-ui.conf v5 did not persist WebView mode and macos-default skin.'
 
     Wait-For { (Find-Id 'CurrentSkinInfo').Current.Name -eq 'Current skin: macOS Default (macos-default)' } 'CurrentSkinInfo did not update after Apply.'
@@ -163,7 +163,7 @@ try {
     (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For {
         $saved = [IO.File]::ReadAllText($file)
-        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=directwrite') -and $saved.Contains('ActiveSkin=macos-default')
+        $saved.Contains('Version=6') -and $saved.Contains('CandidateRenderMode=directwrite') -and $saved.Contains('ActiveSkin=macos-default')
     } 'windows-ui.conf v5 did not persist DirectWrite mode.'
 
     # Reset to Defaults must restore WebView mode and win11-fluent skin
@@ -172,7 +172,7 @@ try {
     (Find-Name 'Apply').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For {
         $saved = [IO.File]::ReadAllText($file)
-        $saved.Contains('Version=5') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=win11-fluent')
+        $saved.Contains('Version=6') -and $saved.Contains('CandidateRenderMode=webview') -and $saved.Contains('ActiveSkin=win11-fluent')
     } 'Reset to Defaults did not persist WebView mode and win11-fluent skin.'
     Wait-For { (Find-Id 'CurrentSkinInfo').Current.Name -eq 'Current skin: Windows 11 Fluent (win11-fluent)' } 'CurrentSkinInfo did not return to win11-fluent after Reset.'
     Wait-For { (Find-Id 'SkinRuntimeStatus').Current.Name -eq 'WebView2 renderer is running.' } 'SkinRuntimeStatus did not show running renderer after Reset.'

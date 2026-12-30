@@ -32,6 +32,10 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
     winrt::Windows::Foundation::IAsyncOperation<bool> loadGlobal();
     winrt::Windows::Foundation::IAsyncOperation<bool> saveGlobal();
     void renderGlobal();
+    void renderChttrans();
+    void updateChttransEngineState();
+    std::vector<ipc::ConfigValue> chttransDraft() const;
+    bool chttransDirty() const;
     void renderShortcuts();
     ipc::GlobalSettings globalDraft() const;
     winrt::Microsoft::UI::Xaml::Controls::StackPanel
@@ -83,7 +87,9 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
         skinModeSummary_{nullptr}, currentSkinInfo_{nullptr},
         skinRuntimeStatus_{nullptr}, openSkinFolderText_{nullptr},
         refreshSkinsText_{nullptr}, skinDirectory_{nullptr},
-        skinStatus_{nullptr};
+        skinStatus_{nullptr}, chttransHeading_{nullptr},
+        chttransEngineLabel_{nullptr}, chttransS2TLabel_{nullptr},
+        chttransT2SLabel_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button add_{nullptr},
         remove_{nullptr}, up_{nullptr}, down_{nullptr}, reset_{nullptr},
         cancel_{nullptr};
@@ -107,13 +113,20 @@ class SettingsWindow : public std::enable_shared_from_this<SettingsWindow> {
     win32::i18n::Translator translator_;
     bool languageInitialized_ = false;
     ipc::GlobalSettingsReply global_;
-    std::array<winrt::Microsoft::UI::Xaml::Controls::TextBox, 6>
-        shortcutEditors_{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    ipc::MethodConfigReply chttransConfig_;
+    bool chttransAvailable_ = false;
+    std::array<winrt::Microsoft::UI::Xaml::Controls::TextBox, 7>
+        shortcutEditors_{nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton
         globalButton_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TabView globalPanel_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ComboBox language_{nullptr},
-        candidateLayout_{nullptr};
+        candidateLayout_{nullptr}, chttransEngine_{nullptr},
+        chttransS2T_{nullptr}, chttransT2S_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel chttransSection_{nullptr};
+    std::vector<std::string> chttransEngineValues_, chttransS2TValues_,
+        chttransT2SValues_;
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch detailedLogging_{
         nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock logStatus_{nullptr},

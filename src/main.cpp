@@ -105,8 +105,7 @@ void start(const ::fs::path &settingsFile, const ::fs::path &uiSettingsFile,
         imManager.addEmptyGroup(group.name());
         imManager.setGroup(std::move(group));
         imManager.setCurrentGroup("Windows");
-        win32::WindowsInputContext warmup(instance->inputContextManager(), 0,
-                                          "win32-startup");
+        win32::WindowsInputContext warmup(*instance, 0, "win32-startup");
         warmup.setCapabilities(1ULL << 1);
         warmup.focusIn();
         instance->setCurrentInputMethod(&warmup, "pinyin", true);
@@ -155,6 +154,11 @@ void start(const ::fs::path &settingsFile, const ::fs::path &uiSettingsFile,
     pipeServer->stop();
     pipeServer.reset();
     dispatcher.reset();
+    try {
+        instance->save();
+    } catch (const std::exception &error) {
+        FCITX_WARN() << "Cannot save Core state on shutdown: " << error.what();
+    }
     instance.reset();
     win32::diagnostic::coreLogger().setEnabled(false);
     win32::diagnostic::coreLogger().flush(std::chrono::milliseconds(250));

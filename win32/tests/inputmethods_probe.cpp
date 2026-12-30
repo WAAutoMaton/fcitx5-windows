@@ -450,6 +450,106 @@ int main(int argc, char **argv) {
             "removed punctuation setting accepted");
         require(client.selectInputMethod(context, "pinyin", reply),
                 "restore pinyin selection failed");
+        MethodConfigReply chttrans;
+        require(client.getAddonConfig("chttrans", chttrans) &&
+                    chttrans.error == SettingsError::None,
+                "chttrans addon config unavailable");
+        const auto &engineOpt = option(chttrans, "Engine");
+        require(engineOpt.value == "OpenCC" &&
+                    std::any_of(engineOpt.choices.begin(),
+                                engineOpt.choices.end(),
+                                [](const auto &c) {
+                                    return c.value == "OpenCC";
+                                }),
+                "chttrans OpenCC engine is not enabled by default");
+        const auto &s2tOpt = option(chttrans, "OpenCCS2TProfile");
+        const auto &t2sOpt = option(chttrans, "OpenCCT2SProfile");
+        require(std::any_of(s2tOpt.choices.begin(), s2tOpt.choices.end(),
+                            [](const auto &c) {
+                                return c.value == "s2t.json";
+                            }) &&
+                    std::any_of(t2sOpt.choices.begin(), t2sOpt.choices.end(),
+                                [](const auto &c) {
+                                    return c.value == "t2s.json";
+                                }),
+                "OpenCC profiles were not discovered from deployed share/opencc");
+        require(std::none_of(chttrans.options.begin(), chttrans.options.end(),
+                             [](const auto &o) {
+                                 return o.path == "Hotkey" ||
+                                        o.path == "EnabledIM";
+                             }),
+                "internal chttrans options should not be exposed");
+        require(client.setAddonConfig(
+                    {"chttrans",
+                     chttrans.revision,
+                     {{"OpenCCS2TProfile", "s2t.json"}}},
+                    chttrans) &&
+                    chttrans.error == SettingsError::None &&
+                    option(chttrans, "OpenCCS2TProfile").value == "s2t.json",
+                "chttrans OpenCC profile update failed");
+        require(client.setAddonConfig(
+                    {"chttrans",
+                     chttrans.revision,
+                     {{"OpenCCS2TProfile", "default"}}},
+                    chttrans) &&
+                    chttrans.error == SettingsError::None &&
+                    option(chttrans, "OpenCCS2TProfile").value == "default",
+                "chttrans OpenCC profile restore failed");
+        // Verify keyboard-us passes Ctrl+Shift+F through without consuming it.
+        require(client.selectInputMethod(context, "keyboard-us", reply) &&
+                    client.key(context, false, 'F', 0, 3, 0, reply) &&
+                    !reply.consumed,
+                "chttrans hotkey was consumed on keyboard-us");
+        // Toggle Traditional Chinese on Pinyin via Ctrl+Shift+F and verify
+        // preedit, candidates, and commit all convert via OpenCC (头发 -> 頭髮).
+        require(client.selectInputMethod(context, "pinyin", reply) &&
+                    client.key(context, false, 'F', 0, 3, 0, reply) &&
+                    reply.consumed &&
+                    client.key(context, true, 'F', 0, 0, 0, reply) &&
+                    reply.consumed,
+                "chttrans hotkey toggle on pinyin failed");
+        for (const char ch : std::string_view("TOUFA")) {
+            require(client.key(context, false, static_cast<uint32_t>(ch), 0, 0,
+                               0, reply) &&
+                        reply.consumed,
+                    "pinyin traditional typing failed");
+        }
+        const std::string expectedTrad = "\xe9\xa0\xad\xe9\xab\xae"; // 頭髮
+        require(!reply.candidates.empty() &&
+                    reply.candidates.front().text == expectedTrad,
+                ("chttrans outputFilter did not convert candidates via OpenCC: "
+                 "first=" +
+                 (reply.candidates.empty() ? std::string("<empty>")
+                                           : reply.candidates.front().text))
+                    .c_str());
+        require(client.key(context, false, VK_SPACE, 0, 0, 0, reply) &&
+                    reply.commit == expectedTrad,
+                ("chttrans commitFilter did not commit OpenCC traditional "
+                 "text: " +
+                 reply.commit)
+                    .c_str());
+        // Verify preedit outputFilter when partially selected text contains Hanzi.
+        for (const char ch : std::string_view("TOUFAWENTI")) {
+            require(client.key(context, false, static_cast<uint32_t>(ch), 0, 0,
+                               0, reply) &&
+                        reply.consumed,
+                    "pinyin traditional multi-word typing failed");
+        }
+        require(client.key(context, false, '2', 0, 0, 0, reply) &&
+                    reply.consumed &&
+                    reply.preedit.find(expectedTrad) != std::string::npos,
+                ("chttrans outputFilter did not convert preedit: " +
+                 reply.preedit)
+                    .c_str());
+        require(client.key(context, false, VK_ESCAPE, 0, 0, 0, reply) &&
+                    reply.consumed && reply.preedit.empty(),
+                "pinyin traditional preedit cancel failed");
+        // Toggle back to Simplified Chinese.
+        require(client.key(context, false, 'F', 0, 3, 0, reply) &&
+                    reply.consumed &&
+                    client.key(context, true, 'F', 0, 0, 0, reply) &&
+                    reply.consumed,
+                "chttrans hotkey restore on pinyin failed");
         if (argc == 3 && std::string(argv[1]) == "--read-only-file") {
             const auto file = std::filesystem::path(
                 std::u8string(reinterpret_cast<const char8_t *>(argv[2])));

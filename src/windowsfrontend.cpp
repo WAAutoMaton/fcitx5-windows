@@ -12,11 +12,14 @@
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
 #include <fcitx-utils/standardpaths.h>
+#include <fcitx/action.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/globalconfig.h>
 #include <fcitx/inputmethodentry.h>
 #include <fcitx/inputmethodmanager.h>
 #include <fcitx/inputpanel.h>
+#include <fcitx/statusarea.h>
+#include <fcitx/userinterfacemanager.h>
 #include <utility>
 
 namespace fcitx::win32 {
@@ -210,9 +213,10 @@ ipc::Frame makeResponse(const ipc::Frame &request, ipc::MessageType type) {
 
 } // namespace
 
-WindowsInputContext::WindowsInputContext(InputContextManager &manager,
-                                         uint64_t id, std::string program)
-    : InputContext(manager, program), id_(id) {}
+WindowsInputContext::WindowsInputContext(Instance &instance, uint64_t id,
+                                         std::string program)
+    : InputContext(instance.inputContextManager(), std::move(program)),
+      instance_(instance), id_(id) {}
 
 WindowsInputContext::~WindowsInputContext() { destroy(); }
 
@@ -226,20 +230,23 @@ std::string WindowsInputContext::takeCommit() {
     return result;
 }
 
-std::string WindowsInputContext::preedit() const {
+Text WindowsInputContext::filteredPreedit() const {
     const auto &clientPreedit = inputPanel().clientPreedit();
-    if (!clientPreedit.empty()) {
-        return clientPreedit.toString();
+    const auto &source =
+        !clientPreedit.empty() ? clientPreedit : inputPanel().preedit();
+    if (source.empty()) {
+        return source;
     }
-    return inputPanel().preedit().toString();
+    return instance_.outputFilter(const_cast<WindowsInputContext *>(this),
+                                  source);
+}
+
+std::string WindowsInputContext::preedit() const {
+    return filteredPreedit().toString();
 }
 
 uint32_t WindowsInputContext::preeditCursor() const {
-    const auto &clientPreedit = inputPanel().clientPreedit();
-    if (!clientPreedit.empty()) {
-        return static_cast<uint32_t>(std::max(clientPreedit.cursor(), 0));
-    }
-    return static_cast<uint32_t>(std::max(inputPanel().preedit().cursor(), 0));
+    return static_cast<uint32_t>(std::max(filteredPreedit().cursor(), 0));
 }
 
 void WindowsInputContext::commitStringImpl(const std::string &text) {
@@ -260,19 +267,25 @@ void WindowsInputContext::resetPreedit() {
 
 ipc::KeyReply WindowsInputContext::candidateSnapshot() const {
     ipc::KeyReply reply;
-    reply.preedit = preedit();
+    const auto preeditText = filteredPreedit();
+    reply.preedit = preeditText.toString();
     reply.preeditCursor =
-        std::min(preeditCursor(), static_cast<uint32_t>(reply.preedit.size()));
+        std::min(static_cast<uint32_t>(std::max(preeditText.cursor(), 0)),
+                 static_cast<uint32_t>(reply.preedit.size()));
     if (const auto list = inputPanel().candidateList()) {
+        auto *self = const_cast<WindowsInputContext *>(this);
         const auto size =
             std::min(list->size(), static_cast<int>(ipc::kMaxCandidates));
         for (int index = 0; index < size; ++index) {
             const auto &candidate = list->candidate(index);
-            reply.candidates.push_back({candidate.text().toString(),
-                                        candidate.hasCustomLabel()
-                                            ? candidate.customLabel().toString()
-                                            : list->label(index).toString(),
-                                        candidate.comment().toString()});
+            const auto text = instance_.outputFilter(self, candidate.text());
+            const auto label = instance_.outputFilter(
+                self, candidate.hasCustomLabel() ? candidate.customLabel()
+                                                 : list->label(index));
+            const auto comment =
+                instance_.outputFilter(self, candidate.comment());
+            reply.candidates.push_back(
+                {text.toString(), label.toString(), comment.toString()});
         }
         if (list->cursorIndex() >= 0 && list->cursorIndex() < size) {
             reply.selected = static_cast<uint32_t>(list->cursorIndex());
@@ -332,6 +345,7 @@ WindowsPipeServer::WindowsPipeServer(Instance &instance,
         candidateRenderMode_ = global.candidateRenderMode;
         activeSkin_ = global.activeSkin;
     }
+    settings_.syncChttransHotkey(shortcuts_[ipc::kShortcutToggleChttrans]);
     // Windows owns method selection; upstream default hotkeys must not remain
     // active after the user replaces or clears the Windows shortcuts.
     RawConfig hotkeys;
@@ -659,6 +673,8 @@ void WindowsPipeServer::process(const ipc::Frame &request,
            request.type != MessageType::SetInputMethods &&
            request.type != MessageType::GetMethodConfig &&
            request.type != MessageType::SetMethodConfig &&
+           request.type != MessageType::GetAddonConfig &&
+           request.type != MessageType::SetAddonConfig &&
            !request.payload.empty()))) ||
         (request.type == MessageType::CreateContext && request.contextId) ||
         ((request.type == MessageType::FocusIn ||
@@ -741,6 +757,8 @@ void WindowsPipeServer::process(const ipc::Frame &request,
                 activeSkin_ != reply.settings.activeSkin ||
                 detailedLogging_ != reply.settings.detailedLogging;
             shortcuts_ = reply.settings.shortcuts;
+            settings_.syncChttransHotkey(
+                shortcuts_[ipc::kShortcutToggleChttrans]);
             candidateLayout_ = reply.settings.candidateLayout;
             candidateRenderMode_ = reply.settings.candidateRenderMode;
             activeSkin_ = reply.settings.activeSkin;
@@ -825,6 +843,30 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         response.type = MessageType::MethodConfigReply;
         response.payload =
             ipc::encodeMethodConfig(settings_.methodConfig(config.id, error));
+        break;
+    }
+    case MessageType::GetAddonConfig:
+    case MessageType::SetAddonConfig: {
+        ipc::MethodConfigRequest config;
+        if (!ipc::decodeMethodConfigRequest(request.payload, config) ||
+            (request.type == MessageType::GetAddonConfig &&
+             (config.revision || !config.values.empty()))) {
+            response = ipc::requireErrorResponse(
+                request, ipc::IpcErrorCode::InvalidRequest,
+                "invalid addon config request");
+            break;
+        }
+        auto error = ipc::SettingsError::None;
+        if (request.type == MessageType::SetAddonConfig) {
+            error = settings_.applyAddonConfig(config);
+            if (error == ipc::SettingsError::None) {
+                ++settingsEpoch_;
+                render_.invalidatePublishedVisual();
+            }
+        }
+        response.type = MessageType::AddonConfigReply;
+        response.payload =
+            ipc::encodeMethodConfig(settings_.addonConfig(config.id, error));
         break;
     }
     case MessageType::GetPlugins:
@@ -934,7 +976,7 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         }
         const auto contextId = nextContextId_++;
         auto context = std::make_unique<WindowsInputContext>(
-            instance_.inputContextManager(), contextId, std::move(program));
+            instance_, contextId, std::move(program));
         context->setCapabilities(capabilities & ((1ULL << 1) | (1ULL << 38)));
         statusMenus_.emplace(contextId, std::make_unique<WindowsStatusMenu>(
                                             instance_, *context));
@@ -1039,11 +1081,31 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         if (held || action >= 0) {
             bool consumed = held;
             if (!release && action >= 0 && !(modifiers & kModifierRepeat)) {
-                context.takeCommit();
-                consumed = action == 0
-                               ? settings_.cycle(&context)
-                               : settings_.selectIndex(&context, action - 1);
-                context.takeCommit();
+                if (action ==
+                    static_cast<int>(ipc::kShortcutToggleChttrans)) {
+                    const auto *entry = instance_.inputMethodEntry(&context);
+                    const auto lang =
+                        entry ? entry->languageCode() : std::string{};
+                    const bool supportsChttrans =
+                        lang == "zh_CN" || lang == "zh_HK" || lang == "zh_TW" ||
+                        lang == "wuu" || lang == "yue";
+                    if (supportsChttrans) {
+                        if (auto *toggle =
+                                instance_.userInterfaceManager().lookupAction(
+                                    "chttrans");
+                            toggle &&
+                            toggle->isParent(&context.statusArea())) {
+                            toggle->activate(&context);
+                            consumed = true;
+                        }
+                    }
+                } else {
+                    context.takeCommit();
+                    consumed = action == 0
+                                   ? settings_.cycle(&context)
+                                   : settings_.selectIndex(&context, action - 1);
+                    context.takeCommit();
+                }
                 if (consumed && virtualKey < context.shortcutKeys.size())
                     context.shortcutKeys.set(virtualKey);
             }
