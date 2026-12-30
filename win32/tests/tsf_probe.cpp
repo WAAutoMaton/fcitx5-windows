@@ -583,7 +583,9 @@ int wmain(int count, wchar_t **arguments) {
         require(SUCCEEDED(keys->OnTestKeyDown(context, 'N', 0, &handled)) &&
                     handled,
                 "input mode click did not reopen Pinyin");
-        require(adapter->preserveCalls == 6 &&
+        constexpr auto kDefaultPreservedKeys =
+            std::tuple_size_v<fcitx::ipc::Shortcuts>;
+        require(adapter->preserveCalls == kDefaultPreservedKeys &&
                     adapter->preservedGuid != GUID_NULL,
                 "exact Ctrl+Space preserved key was not requested");
         const uint32_t directKeys[] = {VK_SPACE, '0', '9'};
@@ -936,7 +938,7 @@ int wmain(int count, wchar_t **arguments) {
                     (inactiveStatus & TF_LBI_STATUS_HIDDEN),
                 "retained input mode item was not detached");
         adapter->addItemResult = E_FAIL;
-        require(adapter->unpreserveCalls == 6,
+        require(adapter->unpreserveCalls == kDefaultPreservedKeys,
                 "initial preserved key cleanup failed");
         require(SUCCEEDED(service->ActivateEx(adapter, client, 0)) &&
                     !adapter->langBarItem,
@@ -944,7 +946,7 @@ int wmain(int count, wchar_t **arguments) {
         require(SUCCEEDED(service->Deactivate()),
                 "activation without language bar did not clean up");
         adapter->addItemResult = S_OK;
-        require(adapter->unpreserveCalls == 12,
+        require(adapter->unpreserveCalls == kDefaultPreservedKeys * 2,
                 "preserved key was not removed on deactivation");
         adapter->preserveResult = E_FAIL;
         require(SUCCEEDED(service->ActivateEx(adapter, client, 0)),
@@ -970,7 +972,7 @@ int wmain(int count, wchar_t **arguments) {
         require(SUCCEEDED(service->Deactivate()), "second deactivation failed");
         require(adapter->removeItemCalls == 2 && !adapter->langBarItem,
                 "reactivated input mode item leaked");
-        require(adapter->unpreserveCalls == 12,
+        require(adapter->unpreserveCalls == kDefaultPreservedKeys * 2,
                 "failed preserved-key registration was unregistered");
         require(SUCCEEDED(keyboard->SetValue(client, &closed)),
                 "keyboard close after deactivation failed");
