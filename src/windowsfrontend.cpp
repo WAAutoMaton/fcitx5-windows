@@ -859,7 +859,8 @@ void WindowsPipeServer::process(const ipc::Frame &request,
         auto error = ipc::SettingsError::None;
         if (request.type == MessageType::SetAddonConfig) {
             error = settings_.applyAddonConfig(config);
-            if (error == ipc::SettingsError::None) {
+            if (error == ipc::SettingsError::None &&
+                settings_.resetRequired()) {
                 ++settingsEpoch_;
                 render_.invalidatePublishedVisual();
             }

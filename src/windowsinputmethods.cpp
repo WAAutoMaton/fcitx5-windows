@@ -542,6 +542,7 @@ WindowsSettings::addonConfig(const std::string &id,
 
 ipc::SettingsError
 WindowsSettings::applyAddonConfig(const ipc::MethodConfigRequest &request) {
+    resetRequired_ = false;
     if (request.id != "chttrans") {
         return ipc::SettingsError::Unavailable;
     }
@@ -597,6 +598,7 @@ WindowsSettings::applyAddonConfig(const ipc::MethodConfigRequest &request) {
         return ipc::SettingsError::ApplyFailed;
     }
     ++addonRevision_;
+    resetRequired_ = true;
     return ipc::SettingsError::None;
 }
 

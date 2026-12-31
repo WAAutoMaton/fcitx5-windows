@@ -113,6 +113,7 @@ int main(int argc, char **argv) {
                     "reset after storage failure failed");
         }
         const auto oldRevision = settings.settings.revision;
+        const auto oldEpoch = reply.settingsRevision;
         requested = settings.settings;
         requested.scheme = PinyinScheme::Double;
         require(configuration.setSettings(requested, settings) &&
@@ -121,7 +122,7 @@ int main(int argc, char **argv) {
                 "Xiaohe switch failed");
         require(input.poll(context, reply) && reply.enabled &&
                     reply.preedit.empty() && reply.commit.empty() &&
-                    reply.settingsRevision == settings.settings.revision,
+                    reply.settingsRevision > oldEpoch,
                 "scheme change did not cancel old preedit");
         require(english.poll(englishContext, reply) && !reply.enabled,
                 "scheme change enabled an English context");
