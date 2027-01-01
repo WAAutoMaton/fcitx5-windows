@@ -665,7 +665,8 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::loadGlobal() {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getGlobalSettings(reply);
         if (connected && reply.error == ipc::SettingsError::None) {
             chttransOk = client.getAddonConfig("chttrans", chttransReply) &&
@@ -729,7 +730,8 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveGlobal() {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected =
             client.connect() && client.setGlobalSettings(request, reply);
         if (!connected) {
@@ -1645,7 +1647,8 @@ fire_and_forget SettingsWindow::transfer(bool save) try {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getGlobalSettings(globalReply) &&
                     client.getInputMethods(reply);
         if (connected && globalReply.error == ipc::SettingsError::None) {
@@ -2472,7 +2475,8 @@ SettingsWindow::loadConfig(const std::string &entry) {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getMethodConfig(id, reply);
     } catch (...) {
         settings::diagnostic::exception("load_config");
@@ -2529,7 +2533,8 @@ Windows::Foundation::IAsyncOperation<bool> SettingsWindow::saveConfig() {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.setMethodConfig(request, reply);
         if (!connected) {
             client.disconnect();
@@ -2693,7 +2698,8 @@ fire_and_forget SettingsWindow::changeSelection(int action) try {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.setInputMethods(next, reply);
         if (!connected) {
             client.disconnect();
@@ -2756,7 +2762,8 @@ fire_and_forget SettingsWindow::refreshDictionaries() try {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getDictionaries(reply);
     } catch (...) {
         settings::diagnostic::exception("refresh_dictionaries");
@@ -2872,7 +2879,8 @@ fire_and_forget SettingsWindow::refreshPlugins() try {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getPlugins(reply);
     } catch (...) {
         settings::diagnostic::exception("refresh_plugins");
@@ -3092,7 +3100,8 @@ fire_and_forget SettingsWindow::refreshSkins(bool force) try {
     bool connected = false;
     co_await resume_background();
     try {
-        PipeClient client({}, {}, &win32::diagnostic::settingsLogger());
+        PipeClient client({}, {}, &win32::diagnostic::settingsLogger(),
+                          PipeClient::kSettingsIoTimeoutMs);
         connected = client.connect() && client.getSkins(reply);
     } catch (...) {
         settings::diagnostic::exception("refresh_skins");

@@ -855,11 +855,11 @@ void PipeClient::closePipeLocked() {
 }
 
 bool PipeClient::readFrame(ipc::Frame &frame) {
-    return ipc::readFrame(pipe_, frame, 500);
+    return ipc::readFrame(pipe_, frame, ioTimeoutMs_);
 }
 
 bool PipeClient::writeFrame(const ipc::Frame &frame) {
-    return ipc::writeFrame(pipe_, frame, 500);
+    return ipc::writeFrame(pipe_, frame, ioTimeoutMs_);
 }
 
 } // namespace fcitx

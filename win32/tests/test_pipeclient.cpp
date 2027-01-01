@@ -466,6 +466,49 @@ void testTimeoutIsTransportError() {
     server.shutdown();
 }
 
+void testCustomIoTimeout() {
+    {
+        fcitx::PipeClient client;
+        assert(client.ioTimeout() == fcitx::PipeClient::kDefaultIoTimeoutMs);
+        client.setIoTimeout(0);
+        assert(client.ioTimeout() == fcitx::PipeClient::kDefaultIoTimeoutMs);
+        client.setIoTimeout(fcitx::PipeClient::kSettingsIoTimeoutMs);
+        assert(client.ioTimeout() == fcitx::PipeClient::kSettingsIoTimeoutMs);
+    }
+    // A widened timeout waits past the default 500 ms budget for slow admin
+    // replies (such as Settings saves).
+    {
+        Step step = replyStep(ipc::MessageType::Ack);
+        step.delayMs = 700;
+        ScriptedPipeServer server({step});
+        fcitx::PipeClient client(server.name(), {}, nullptr, 1500);
+        dial(server, client);
+        auto error = sentinelError();
+        assert(client.focusIn(1, &error));
+        assert(error.kind == fcitx::IpcFailureKind::None);
+        assert(client.connected());
+        server.shutdown();
+        assert(server.ok());
+    }
+    // A shorter timeout fails promptly with ERROR_SEM_TIMEOUT.
+    {
+        Step step = replyStep(ipc::MessageType::Ack);
+        step.delayMs = 500;
+        ScriptedPipeServer server({step});
+        fcitx::PipeClient client(server.name(), {}, nullptr, 150);
+        dial(server, client);
+        const auto started = GetTickCount64();
+        auto error = sentinelError();
+        assert(!client.focusIn(1, &error));
+        const auto elapsed = GetTickCount64() - started;
+        assert(error.kind == fcitx::IpcFailureKind::Transport);
+        assert(error.win32Error == ERROR_SEM_TIMEOUT);
+        assert(elapsed < 450);
+        assert(!client.connected());
+        server.shutdown();
+    }
+}
+
 void testDisconnectIsTransportError() {
     Step step;
     step.kind = Step::Kind::DropConnection;
@@ -602,6 +645,7 @@ int main() {
     testUnexpectedReplyTypesAreProtocolErrors();
     testReplyIdMismatchIsProtocolErrorAndClosesPipe();
     testTimeoutIsTransportError();
+    testCustomIoTimeout();
     testDisconnectIsTransportError();
     testNotConnectedIsTransportError();
     testConcurrentProtocolViolationWaitsForInFlightRequest();

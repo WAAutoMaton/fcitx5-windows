@@ -211,6 +211,16 @@ ipc::Frame makeResponse(const ipc::Frame &request, ipc::MessageType type) {
     return response;
 }
 
+bool pipePeerDisconnected(HANDLE pipe) {
+    DWORD available = 0;
+    if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) {
+        return false;
+    }
+    const auto error = GetLastError();
+    return error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED ||
+           error == ERROR_NO_DATA;
+}
+
 } // namespace
 
 WindowsInputContext::WindowsInputContext(Instance &instance, uint64_t id,
@@ -331,13 +341,14 @@ WindowsPipeServer::WindowsPipeServer(Instance &instance,
                                      std::filesystem::path settingsFile,
                                      std::filesystem::path uiSettingsFile,
                                      ipc::UiLanguage activeLanguage,
-                                     bool detailedLogging)
+                                     bool detailedLogging, Options options)
     : instance_(instance), dispatcher_(dispatcher),
       settings_(instance, std::move(settingsFile)), dictionaries_(instance),
       uiSettingsFile_(uiSettingsFile.empty() ? i18n::settingsPath()
                                              : std::move(uiSettingsFile)),
       activeLanguage_(i18n::resolveLanguage(activeLanguage)),
-      detailedLogging_(detailedLogging), settingsEpoch_(settings_.revision()) {
+      detailedLogging_(detailedLogging), options_(std::move(options)),
+      settingsEpoch_(settings_.revision()) {
     ipc::GlobalSettings global;
     if (i18n::readSettings(uiSettingsFile_, global)) {
         shortcuts_ = global.shortcuts;
@@ -401,9 +412,21 @@ void WindowsPipeServer::start() {
     if (!stopEvent_) {
         return;
     }
-    render_.start(candidateRenderMode_, activeSkin_, detailedLogging_);
+    if (options_.enableRenderer) {
+        render_.start(candidateRenderMode_, activeSkin_, detailedLogging_);
+    }
     thread_ = std::thread([this]() { run(false); });
     inputThread_ = std::thread([this]() { run(true); });
+}
+
+std::chrono::milliseconds
+WindowsPipeServer::requestTimeout(ipc::MessageType type,
+                                  bool restricted) const {
+    if (restricted) {
+        return options_.restrictedTimeout;
+    }
+    return ipc::globalSettingsRequest(type) ? options_.desktopAdminTimeout
+                                            : options_.desktopInputTimeout;
 }
 
 void WindowsPipeServer::stop() {
@@ -432,7 +455,10 @@ void WindowsPipeServer::stop() {
 }
 
 void WindowsPipeServer::run(bool inputOnly) {
-    const auto name = inputOnly ? ipc::inputPipeName() : ipc::pipeName();
+    const auto name =
+        !options_.pipeName.empty()
+            ? (inputOnly ? options_.pipeName + L"-input" : options_.pipeName)
+            : (inputOnly ? ipc::inputPipeName() : ipc::pipeName());
     const auto descriptor = inputOnly ? ipc::inputPipeSecurity(ipc::userSid())
                                       : L"D:P(A;;GA;;;" + ipc::userSid() + L")";
     PSECURITY_DESCRIPTOR security = nullptr;
@@ -594,19 +620,74 @@ void WindowsPipeServer::runClient(HANDLE pipe, uint64_t clientId,
                                  "access denied"));
             break;
         }
+        const auto requestType = request.type;
+        const auto requestId = request.requestId;
+        const auto contextId = request.contextId;
         auto pending = std::make_shared<PendingReply>();
         dispatcher_.schedule([this, request = std::move(request), pending,
                               clientId, restricted]() {
-            process(request, pending, clientId, restricted);
+            dispatchRequest(request, pending, clientId, restricted);
         });
+        const auto deadline = std::chrono::steady_clock::now() +
+                              requestTimeout(requestType, restricted);
+        const auto pollStep =
+            std::max(options_.peerPollInterval, std::chrono::milliseconds(1));
+        bool peerDisconnected = false;
         std::unique_lock<std::mutex> lock(pending->mutex);
-        const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (!pending->ready && !stopping_ &&
-               (!restricted || std::chrono::steady_clock::now() < deadline)) {
-            pending->condition.wait_for(lock, std::chrono::milliseconds(100));
+        while (pending->state != PendingState::Completed && !stopping_) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+                break;
+            }
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                      now);
+            const auto waitStep = std::max(std::min(remaining, pollStep),
+                                           std::chrono::milliseconds(1));
+            if (pending->condition.wait_for(lock, waitStep, [&pending] {
+                    return pending->state == PendingState::Completed;
+                })) {
+                break;
+            }
+            lock.unlock();
+            const bool broken = pipePeerDisconnected(pipe);
+            lock.lock();
+            if (broken) {
+                peerDisconnected = true;
+                break;
+            }
         }
-        if (!pending->ready) {
+        if (pending->state != PendingState::Completed || peerDisconnected ||
+            stopping_) {
+            bool cancelled = false;
+            std::function<void(bool)> abandonedAfterReply;
+            if (pending->state == PendingState::Pending) {
+                pending->state = PendingState::Cancelled;
+                cancelled = true;
+            } else if (pending->state == PendingState::Running) {
+                pending->abandoned = true;
+            } else {
+                abandonedAfterReply = std::move(pending->afterReply);
+            }
+            lock.unlock();
+            if (abandonedAfterReply) {
+                dispatcher_.schedule([action = std::move(abandonedAfterReply)] {
+                    action(false);
+                });
+            }
+            if (diagnostic::coreLogger().enabled()) {
+                diagnostic::coreLogger().event(
+                    diagnostic::Level::Warning, "core_request_abandoned",
+                    {{"type", static_cast<unsigned>(requestType)},
+                     {"request", requestId},
+                     {"context", contextId},
+                     {"client", clientId},
+                     {"restricted", restricted},
+                     {"cancelled", cancelled},
+                     {"peer_disconnected", peerDisconnected},
+                     {"stopping", stopping_.load()},
+                     {"elapsed_ms", GetTickCount64() - pending->submittedAt}});
+            }
             break;
         }
         auto response = std::move(pending->frame);
@@ -644,6 +725,28 @@ void WindowsPipeServer::runClient(HANDLE pipe, uint64_t clientId,
             }
         }
     });
+}
+
+void WindowsPipeServer::dispatchRequest(
+    const ipc::Frame &request, const std::shared_ptr<PendingReply> &pending,
+    uint64_t clientId, bool restricted) {
+    {
+        std::lock_guard<std::mutex> lock(pending->mutex);
+        if (pending->state != PendingState::Pending) {
+            if (diagnostic::coreLogger().enabled()) {
+                diagnostic::coreLogger().event(
+                    diagnostic::Level::Debug, "core_request_cancelled",
+                    {{"type", static_cast<unsigned>(request.type)},
+                     {"request", request.requestId},
+                     {"context", request.contextId},
+                     {"client", clientId},
+                     {"dispatch_ms", GetTickCount64() - pending->submittedAt}});
+            }
+            return;
+        }
+        pending->state = PendingState::Running;
+    }
+    process(request, pending, clientId, restricted);
 }
 
 void WindowsPipeServer::process(const ipc::Frame &request,
@@ -723,7 +826,11 @@ void WindowsPipeServer::process(const ipc::Frame &request,
             pending->afterReply = [this, type = request.type](bool delivered) {
                 try {
                     hostCommands_.afterReply(
-                        type, delivered, [](const wchar_t *arguments) {
+                        type, delivered, [this](const wchar_t *arguments) {
+                            if (options_.hostCommandLauncher) {
+                                options_.hostCommandLauncher(arguments);
+                                return;
+                            }
                             const auto core =
                                 StandardPaths::fcitxPath("bindir") /
                                 "Fcitx5.exe";
@@ -1405,10 +1512,19 @@ void WindowsPipeServer::complete(const std::shared_ptr<PendingReply> &pending,
              {"request", response.requestId},
              {"context", response.contextId},
              {"elapsed_ms", GetTickCount64() - pending->submittedAt}});
+    std::function<void(bool)> abandonedAfterReply;
     {
         std::lock_guard<std::mutex> lock(pending->mutex);
-        pending->frame = std::move(response);
-        pending->ready = true;
+        pending->state = PendingState::Completed;
+        if (pending->abandoned) {
+            abandonedAfterReply = std::move(pending->afterReply);
+        } else {
+            pending->frame = std::move(response);
+        }
+    }
+    if (abandonedAfterReply) {
+        abandonedAfterReply(false);
+        return;
     }
     pending->condition.notify_one();
 }

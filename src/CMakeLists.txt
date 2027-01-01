@@ -44,3 +44,25 @@ if(ENABLE_WINDOWS_STATUS_MENU_TESTS)
     target_link_libraries(test_windowsstatusmenu PRIVATE Fcitx5::Core)
     target_compile_options(test_windowsstatusmenu PRIVATE -UNDEBUG)
 endif()
+
+option(ENABLE_WINDOWS_PIPE_SERVER_TESTS "Build isolated WindowsPipeServer lifecycle tests" OFF)
+if(ENABLE_WINDOWS_PIPE_SERVER_TESTS)
+    add_executable(test_windowspipeserver
+        test_windowspipeserver.cpp
+        ../win32/ipc/diagnostic_log.cpp
+        ../win32/ipc/skinloader.cpp
+        windowsfrontend.cpp
+        windowsrender.cpp
+        windowsstatusmenu.cpp
+        windowslogging.cpp
+        windowsplugins.cpp
+        windowssettings.cpp
+        windowsinputmethods.cpp
+        windowsdictionaries.cpp
+    )
+    target_include_directories(test_windowspipeserver PRIVATE "${CMAKE_SOURCE_DIR}/win32/ipc")
+    target_link_libraries(test_windowspipeserver PRIVATE Fcitx5::Core core_i18n Intl::Intl advapi32 secur32)
+    target_compile_definitions(test_windowspipeserver PRIVATE
+        FCITX5_DIAGNOSTIC_BUILD="test")
+    target_compile_options(test_windowspipeserver PRIVATE -UNDEBUG)
+endif()

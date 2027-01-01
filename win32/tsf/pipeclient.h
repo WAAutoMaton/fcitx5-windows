@@ -32,14 +32,18 @@ struct IpcError {
 class PipeClient {
   public:
     using KeyReply = ipc::KeyReply;
+    static constexpr DWORD kDefaultIoTimeoutMs = 500;
+    static constexpr DWORD kSettingsIoTimeoutMs = 3000;
     // Deterministic concurrency tests hold mutex_ to simulate an in-flight
     // request and verify closeOnProtocolViolation() waits for it before
     // closing the pipe handle.
     friend class PipeClientTestAccessor;
 
     explicit PipeClient(std::wstring name = {}, ipc::SandboxieApi sandbox = {},
-                        win32::diagnostic::Logger *logger = nullptr)
-        : logger_(logger), name_(std::move(name)), sandbox_(sandbox) {}
+                        win32::diagnostic::Logger *logger = nullptr,
+                        DWORD ioTimeoutMs = kDefaultIoTimeoutMs)
+        : logger_(logger), name_(std::move(name)), sandbox_(sandbox),
+          ioTimeoutMs_(ioTimeoutMs ? ioTimeoutMs : kDefaultIoTimeoutMs) {}
     ~PipeClient();
 
     bool connect();
@@ -51,6 +55,14 @@ class PipeClient {
     const char *connectionStage() const { return connectionStage_; }
     DWORD serverProcessId() const { return serverProcessId_; }
     void setLogger(win32::diagnostic::Logger *logger) { logger_ = logger; }
+    void setIoTimeout(DWORD timeoutMs) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ioTimeoutMs_ = timeoutMs ? timeoutMs : kDefaultIoTimeoutMs;
+    }
+    DWORD ioTimeout() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return ioTimeoutMs_;
+    }
 
     bool createContext(uint64_t capabilities, uint64_t &contextId,
                        IpcError *error = nullptr);
@@ -144,6 +156,7 @@ class PipeClient {
     std::atomic<bool> connected_{false};
     std::wstring name_;
     ipc::SandboxieApi sandbox_;
+    DWORD ioTimeoutMs_ = kDefaultIoTimeoutMs;
     DWORD connectionError_ = ERROR_SUCCESS;
     const char *connectionStage_ = "not connected";
     DWORD serverProcessId_ = 0;

@@ -8,6 +8,7 @@
 #include "windowsstatusmenu.h"
 #include <atomic>
 #include <bitset>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <fcitx-utils/eventdispatcher.h>
@@ -70,30 +71,55 @@ class WindowsInputContext final : public InputContext {
     int candidatePage_ = -1;
 };
 
+struct WindowsPipeServerOptions {
+    std::wstring pipeName;
+    bool enableRenderer = true;
+    std::chrono::milliseconds desktopInputTimeout{2000};
+    std::chrono::milliseconds desktopAdminTimeout{5000};
+    std::chrono::milliseconds restrictedTimeout{2000};
+    std::chrono::milliseconds peerPollInterval{25};
+    std::function<void(const wchar_t *)> hostCommandLauncher;
+};
+
 class WindowsPipeServer {
   public:
+    using Options = WindowsPipeServerOptions;
+
     WindowsPipeServer(Instance &instance, EventDispatcher &dispatcher,
                       std::filesystem::path settingsFile = {},
                       std::filesystem::path uiSettingsFile = {},
                       ipc::UiLanguage activeLanguage = ipc::UiLanguage::System,
-                      bool detailedLogging = false);
+                      bool detailedLogging = false, Options options = {});
     ~WindowsPipeServer();
 
     void start();
     void stop();
 
   private:
+    enum class PendingState {
+        Pending,
+        Running,
+        Completed,
+        Cancelled,
+    };
+
     struct PendingReply {
         ULONGLONG submittedAt = GetTickCount64();
         std::mutex mutex;
         std::condition_variable condition;
-        bool ready = false;
+        PendingState state = PendingState::Pending;
+        bool abandoned = false;
         ipc::Frame frame;
         std::function<void(bool)> afterReply;
     };
 
+    std::chrono::milliseconds requestTimeout(ipc::MessageType type,
+                                             bool restricted) const;
     void run(bool inputOnly);
     void runClient(HANDLE pipe, uint64_t clientId, bool inputOnly);
+    void dispatchRequest(const ipc::Frame &request,
+                         const std::shared_ptr<PendingReply> &pending,
+                         uint64_t clientId, bool restricted);
     void process(const ipc::Frame &request,
                  const std::shared_ptr<PendingReply> &pending,
                  uint64_t clientId, bool restricted);
@@ -109,6 +135,7 @@ class WindowsPipeServer {
     std::filesystem::path uiSettingsFile_;
     ipc::UiLanguage activeLanguage_;
     bool detailedLogging_ = false;
+    Options options_;
     ipc::Shortcuts shortcuts_ = ipc::defaultShortcuts();
     ipc::CandidateLayout candidateLayout_ = ipc::CandidateLayout::Vertical;
     ipc::CandidateRenderMode candidateRenderMode_ =
